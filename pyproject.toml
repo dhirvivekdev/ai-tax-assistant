@@ -18,6 +18,9 @@ api = [
     "uvicorn[standard]>=0.27",
 ]
 assistant = [
+    # OpenAI-compatible client — talks to a local Llama via Ollama, to Groq's free
+    # tier, or any OpenAI-compatible server, all via LLM_BASE_URL. No paid API
+    # credits required for early-stage development.
     "openai>=1.30",
 ]
 parsing = [
