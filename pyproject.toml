@@ -1,0 +1,42 @@
+[project]
+name = "ai-tax-assistant"
+version = "0.1.0"
+description = "Conversational Indian income-tax assistant backed by a deterministic, unit-tested tax engine (AY 2026-27)."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Vivek Dhir" }]
+license = { text = "MIT" }
+
+dependencies = [
+    "pydantic>=2.5",
+]
+
+[project.optional-dependencies]
+# Engine alone needs only pydantic. These add the later phases.
+api = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+]
+assistant = [
+    "openai>=1.30",
+]
+parsing = [
+    "pypdf>=4.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+tax-chat = "assistant.conversation:chat_repl"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["engine", "api", "assistant", "parsing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

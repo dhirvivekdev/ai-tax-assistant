@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets & local config — never commit API keys
+.env
+*.local
+
+# SQLite session store
+*.db
+tax_assistant.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
