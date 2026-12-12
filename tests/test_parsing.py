@@ -60,3 +60,43 @@ def test_prefill_profile_handles_no_matches(monkeypatch):
     assert found == {}
     assert profile.salary.basic_salary == Decimal("0")
     assert profile.salary.other_allowances == Decimal("0")
+
+
+# --- additions: parser fixes and the real-PDF path ---------------------------- #
+
+from tests.pdf_helper import make_pdf
+
+
+def test_80ccd_1b_is_not_misread_as_80c():
+    text = "Deduction under Section 80CCD(1B)   50,000.00\nSection 80C   1,50,000.00"
+    found = form16.parse_amounts(text)
+    assert found["section_80ccd_1b"] == Decimal("50000")
+    assert found["section_80c"] == Decimal("150000")
+
+
+def test_80ccd_alone_does_not_fill_80c():
+    assert "section_80c" not in form16.parse_amounts("Section 80CCD(1B)   50,000.00")
+
+
+def test_basic_exemption_line_is_not_basic_salary():
+    assert "basic_salary" not in form16.parse_amounts("Basic exemption limit 2,50,000")
+
+
+def test_tds_flows_into_the_draft_profile(monkeypatch):
+    monkeypatch.setattr(form16, "extract_text", lambda _p: SAMPLE_TEXT)
+    profile, _ = form16.prefill_profile("x.pdf")
+    assert profile.tds_deducted == Decimal("45000")
+
+
+def test_extract_text_reads_a_real_pdf(tmp_path):
+    pdf = tmp_path / "f16.pdf"
+    pdf.write_bytes(make_pdf(["Gross Salary 12,75,000.00", "Section 80C 1,50,000.00"]))
+    found = form16.parse_amounts(form16.extract_text(pdf))
+    assert found["gross_salary"] == Decimal("1275000")
+    assert found["section_80c"] == Decimal("150000")
+
+
+def test_describe_prefill_lists_what_was_found():
+    out = form16.describe_prefill({"gross_salary": Decimal("1275000")})
+    assert "Gross salary: ₹1,275,000" in out
+    assert "No known figures" in form16.describe_prefill({})
