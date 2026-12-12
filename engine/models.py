@@ -29,9 +29,19 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 ZERO = Decimal("0")
+
+
+class _Input(BaseModel):
+    """Base for every INPUT model: unknown field names are an error, not ignored.
+
+    Pydantic's default is to drop fields it doesn't know. For tax inputs that is
+    dangerous: a caller (or an LLM) sending `"basic": 1200000` instead of
+    `"basic_salary"` would silently get tax computed on a zero salary. Rejecting the
+    typo surfaces it, and the assistant can retry with the right name."""
+    model_config = ConfigDict(extra="forbid")
 
 
 class Regime(str, Enum):
@@ -52,7 +62,7 @@ class AgeCategory(str, Enum):
 # INPUT: TaxProfile and its components
 # --------------------------------------------------------------------------- #
 
-class SalaryIncome(BaseModel):
+class SalaryIncome(_Input):
     """Raw salary components. Gross salary = basic + hra_received + other_allowances.
     The HRA *exemption* (old regime only) is computed by the engine from basic,
     hra_received, rent_paid_annual, and lives_in_metro — do not pre-compute it here."""
@@ -63,19 +73,19 @@ class SalaryIncome(BaseModel):
     lives_in_metro: bool = Field(default=False, description="True ONLY for Delhi, Mumbai, Kolkata or Chennai (AY 2026-27); other cities are false")
 
 
-class HousePropertyIncome(BaseModel):
+class HousePropertyIncome(_Input):
     """v1 handles self-occupied property home-loan interest only (deductible under
     section 24(b), subject to a cap the engine applies). Let-out property is a stretch."""
     home_loan_interest_self_occupied: Decimal = Field(default=ZERO, ge=0)
 
 
-class OtherIncome(BaseModel):
+class OtherIncome(_Input):
     savings_account_interest: Decimal = Field(default=ZERO, ge=0, description="Feeds 80TTA/80TTB deduction in old regime")
     fixed_deposit_interest: Decimal = Field(default=ZERO, ge=0)
     other: Decimal = Field(default=ZERO, ge=0, description="Any other taxable income from other sources")
 
 
-class Deductions(BaseModel):
+class Deductions(_Input):
     """Chapter VI-A deductions — relevant to the OLD regime. The user enters amounts
     actually invested/paid; the engine applies the statutory caps (e.g. 80C limit).
     When computing the NEW regime, the engine ignores these (only the standard
@@ -88,7 +98,7 @@ class Deductions(BaseModel):
     other_chapter_via: Decimal = Field(default=ZERO, ge=0, description="80E, 80G, 80U, etc. — keep simple in v1")
 
 
-class TaxProfile(BaseModel):
+class TaxProfile(_Input):
     """Everything the engine needs to compute tax under either regime.
     This is what the conversation layer fills in by asking the user questions."""
     assessment_year: str = Field(default="2026-27", description="Drives which rules module is used")

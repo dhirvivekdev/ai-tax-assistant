@@ -270,3 +270,19 @@ def test_earning_more_never_lowers_tax(regime, age, threshold):
         for step in (-10000, -100, 0, 100, 10000, 100000, 1000000)
     ]
     assert taxes == sorted(taxes)
+
+
+# Regression from the first live model run: the model sent "basic" instead of
+# "basic_salary", pydantic silently dropped it, and tax was computed on ₹0.
+
+@pytest.mark.parametrize("bad", [
+    {"salary": {"basic": 1200000}},
+    {"deductions": {"80c": 150000}},
+    {"salary_income": {"basic_salary": 1200000}},
+])
+def test_unknown_input_fields_are_rejected_not_ignored(bad):
+    from pydantic import ValidationError
+    from engine import TaxProfile
+
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        TaxProfile.model_validate(bad)
