@@ -142,12 +142,20 @@ pip install -e ".[api,assistant,parsing,dev]"
 pytest -q
 ```
 
-### Run the API
+### Run the web app
 
 ```bash
 uvicorn api.main:app --reload
-# open http://127.0.0.1:8000/docs
+# chat page:        http://127.0.0.1:8000
+# interactive API:  http://127.0.0.1:8000/docs
 ```
+
+The page has the chat on the left and the engine's results on the right: the cheaper
+regime, both totals, the slab-by-slab working, deduction hints, filing dates and the
+return draft. The right side is drawn only from raw engine output returned with each
+reply, never from the model's text. A **Your details** form calls the engine directly
+(no AI), so it also works when the model is unavailable or rate-limited; edits made there
+are passed to the model with the next message.
 
 ### Run the chat assistant (Phase 3)
 
@@ -168,6 +176,11 @@ python -m assistant.conversation        # works with the built-in defaults
 cp .env.example .env        # uncomment the Groq block and paste your free key
 python -m assistant.conversation
 ```
+
+On Groq use a chat model that supports tool calling (`openai/gpt-oss-120b` or
+`openai/gpt-oss-20b`; the `prompt-guard` models are classifiers and cannot chat). The
+free tier allows about 8,000 tokens a minute and 200,000 a day per model; each request
+costs roughly 2,200 tokens, which is why the tool schemas are kept deliberately lean.
 
 The provider is chosen entirely by environment variables (`LLM_BASE_URL`,
 `LLM_API_KEY`, `LLM_MODEL`) — see [.env.example](.env.example). Any OpenAI-compatible,
@@ -222,6 +235,9 @@ ai-tax-assistant/
 │   └── filing.py              # filing_requirements, prepare_return
 ├── api/
 │   ├── main.py                # FastAPI app
+│   ├── chat.py                # web chat endpoints (wrap the same run_turn loop)
+│   ├── uploads.py             # Form 16 upload checks, shared by both endpoints
+│   ├── static/index.html      # the chat page: plain HTML + JS, no build step
 │   └── db.py                  # SQLite session storage
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
@@ -236,7 +252,8 @@ ai-tax-assistant/
     ├── test_filing.py         # filing rules, return draft, citations
     ├── test_guard.py          # the model cannot show an invented figure
     ├── test_parsing.py        # Form 16 parser incl. a real generated PDF
-    └── test_api.py            # endpoints, upload
+    ├── test_api.py            # endpoints, upload
+    └── test_chat_api.py       # web chat endpoints, with a fake model
 ```
 
 ## Build status
@@ -245,13 +262,16 @@ ai-tax-assistant/
 |------:|-------------|--------|
 | 1 | Tax engine + pytest (both regimes, deductions, rebate, surcharge, cess) | ✅ done — engine tests passing |
 | 2 | FastAPI wrapper + SQLite sessions | ✅ done — endpoint tests passing, serves over HTTP |
-| 3 | LLM conversation layer (tool calling, Llama via Ollama/Groq) | 🟡 loop, figure guard and persistence tested with a fake model; not yet exercised against a live model |
+| 3 | LLM conversation layer (tool calling, via Ollama/Groq) | ✅ tested with a fake model and run live against Groq (`gpt-oss-120b` / `gpt-oss-20b`) |
+| 3b | Web chat page with engine results panel | ✅ served at `/`, endpoint tests passing |
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 138 passing.** Run `pytest -q`.
+**Test suite: 163 passing.** Run `pytest -q`.
 
 ### Known limits
+- Smaller models (such as `gpt-oss-20b`) misquote figures more often. The guard catches
+  this, and the user then sees the engine's plain-text summary instead of the model's.
 - The Form 16 parser is label-matching; unusual layouts can be missed, which is why
   nothing is calculated until the user confirms the figures.
 - Rates, limits and filing rules were checked against Income Tax Department pages on
