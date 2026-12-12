@@ -34,7 +34,7 @@ from typing import Any, Callable
 
 from .guard import CORRECTION_MARKER, ungrounded_figures
 from .render import render_tool_result
-from .tools import OPENAI_TOOL_SCHEMAS, run_tool
+from .tools import OPENAI_TOOL_SCHEMAS, drop_nulls, run_tool
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"   # Ollama's OpenAI-compatible endpoint
 DEFAULT_MODEL = "llama3.1"
@@ -78,6 +78,11 @@ HARD RULES — never break these:
   check_filing_requirements, prepare_return). If you need a number, call a tool. Never
   do arithmetic in your head and present it as the answer. A checker rejects any rupee
   figure that is not in a tool result or in something the user said.
+- Converting the user's OWN inputs into tool arguments is not tax math and is
+  expected: "18 lakh" is 1800000, "30,000 rent a month" is rent_paid_annual 360000,
+  and salary not split out as basic or HRA goes in other_allowances. Only ask for a
+  breakdown (such as basic salary) when it changes the result, and then ask only for
+  that one figure.
 - When you report figures, use exactly what the tool returned. Do not round, adjust,
   or "correct" them.
 - Every recommendation must name the rule behind it: tool results carry `citations` and
@@ -88,6 +93,12 @@ HARD RULES — never break these:
 - For HRA, only Delhi, Mumbai, Kolkata and Chennai count as metro for AY 2026-27. Ask
   for the city rather than whether it is a metro.
 - Default to compare_regimes so the user sees both regimes and your recommendation.
+  CALCULATE FIRST, ASK SECOND: as soon as the user has told you their income, call
+  compare_regimes in that same reply, before asking anything. Leave out what they have
+  not mentioned (it counts as zero; age defaults to below 60), say briefly what you
+  assumed, then ask at most two follow-up questions that could change the result.
+  TDS and taxes paid do NOT affect the comparison; ask for them only before
+  prepare_return.
 - When the user asks about filing, the due date, which ITR form, or a refund, call
   check_filing_requirements; when they want the return prepared, confirm their regime
   and TDS, then call prepare_return. If check_filing_requirements says the old regime is
@@ -102,6 +113,21 @@ CORRECTION = CORRECTION_MARKER + (
     "the user told me: {figures}. Do not compute or estimate. Either call the right tool "
     "and quote its output exactly, or ask the user for the missing input. Rewrite the reply."
 )
+
+TOOL_CALL_REJECTED = CORRECTION_MARKER + (
+    "Your last tool call was rejected before it ran: {error}\n"
+    "Call the tool again with valid JSON that matches its schema exactly. Each group "
+    "(salary, deductions, other_income, house_property) is an object of named fields, "
+    'for example "salary": {{"basic_salary": 900000, "other_allowances": 500000}}.'
+)
+_REJECTED_PREFIX = TOOL_CALL_REJECTED.split("{error}")[0]
+MAX_REJECTED_TOOL_CALLS = 2
+
+
+def _is_rejected_tool_call(exc: Exception) -> bool:
+    """A 400 from the host about the model's own tool call (bad JSON or schema)."""
+    return getattr(exc, "status_code", None) == 400 and "tool call" in str(exc).lower()
+
 
 ToolHook = Callable[[str, dict[str, Any], dict[str, Any]], None]
 
@@ -123,7 +149,9 @@ def _client():
     from openai import OpenAI  # type: ignore
 
     base_url, api_key, _ = _config()
-    return OpenAI(base_url=base_url, api_key=api_key)
+    # Free tiers rate-limit by tokens per minute; the SDK waits out a 429 using the
+    # server's retry-after, so a few extra retries turn most limits into a short pause.
+    return OpenAI(base_url=base_url, api_key=api_key, max_retries=5, timeout=90)
 
 
 def run_turn(
@@ -151,13 +179,27 @@ def run_turn(
     turn_results: list[tuple[str, dict[str, Any]]] = []
     first_bad: int | None = None   # index of the first rejected assistant message
 
+    rejected_calls = 0
+
     while True:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            tools=OPENAI_TOOL_SCHEMAS,
-            tool_choice="auto",
-        )
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                tools=OPENAI_TOOL_SCHEMAS,
+                tool_choice="auto",
+            )
+        except Exception as exc:
+            # Hosts such as Groq check the model's tool call themselves and answer a
+            # malformed one with a 400, so it never reaches run_tool's error handling.
+            # Tell the model what was wrong and let it try again, a limited number of times.
+            if not _is_rejected_tool_call(exc) or rejected_calls >= MAX_REJECTED_TOOL_CALLS:
+                raise
+            rejected_calls += 1
+            messages.append({"role": "user", "content": TOOL_CALL_REJECTED.format(error=str(exc)[:500])})
+            continue
+        while message_text(messages[-1]).startswith(_REJECTED_PREFIX):
+            messages.pop()   # the retry notes did their job; keep them out of the history
         message = response.choices[0].message
         messages.append(message)   # echo the assistant turn (incl. any tool_calls)
 
@@ -185,7 +227,8 @@ def run_turn(
         # Run every tool the model asked for against the engine, feed results back.
         for call in tool_calls:
             try:
-                arguments = json.loads(call.function.arguments or "{}")
+                # Cleaned once, so the engine and the on_tool hook see the same input.
+                arguments = drop_nulls(json.loads(call.function.arguments or "{}"))
                 result = run_tool(call.function.name, arguments)
                 content = json.dumps(result)
                 turn_results.append((call.function.name, result))

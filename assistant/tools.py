@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from pydantic_core import to_jsonable_python
+
 from engine import (
     Regime,
     TaxProfile,
@@ -48,7 +50,12 @@ def _inline_defs(schema: dict[str, Any]) -> dict[str, Any]:
             if "$ref" in node:
                 ref_name = node["$ref"].split("/")[-1]
                 return resolve(defs[ref_name])
-            return {k: resolve(v) for k, v in node.items() if k != "$defs"}
+            # additionalProperties is dropped on purpose: the engine models reject
+            # unknown fields themselves, and that error goes back to the model as a tool
+            # result it can fix. Left in, hosts like Groq reject the call with a 400
+            # before we see it, and the whole turn fails.
+            return {k: resolve(v) for k, v in node.items()
+                    if k not in ("$defs", "additionalProperties")}
         if isinstance(node, list):
             return [resolve(item) for item in node]
         return node
@@ -56,7 +63,80 @@ def _inline_defs(schema: dict[str, Any]) -> dict[str, Any]:
     return resolve({k: v for k, v in schema.items() if k != "$defs"})
 
 
-_PROFILE_SCHEMA = _inline_defs(TaxProfile.model_json_schema())
+def _allow_null(schema: dict[str, Any]) -> dict[str, Any]:
+    """Let every profile field be null, meaning "the user hasn't told me".
+
+    Models often send `"tds_deducted": null` for an unknown amount, and hosts such as
+    Groq validate tool arguments against the schema before we ever see them, so a
+    strict schema turns a reasonable answer into a hard 400 error. Accepting null here
+    and dropping it in `drop_nulls` gives the same result as leaving the field out:
+    the TaxProfile default applies.
+    """
+    def widen(prop: dict[str, Any]) -> dict[str, Any]:
+        prop = _allow_null(prop)
+        if "anyOf" in prop:
+            return {**prop, "anyOf": [*prop["anyOf"], {"type": "null"}]}
+        if "type" in prop:
+            types = prop["type"] if isinstance(prop["type"], list) else [prop["type"]]
+            prop = {**prop, "type": [*types, "null"]}
+            if "enum" in prop:
+                prop["enum"] = [*prop["enum"], None]
+        return prop
+
+    if "properties" not in schema:
+        return schema
+    return {**schema, "properties": {k: widen(v) for k, v in schema["properties"].items()}}
+
+
+def drop_nulls(value: Any) -> Any:
+    """Remove null entries so the TaxProfile defaults fill them in."""
+    if isinstance(value, dict):
+        return {k: drop_nulls(v) for k, v in value.items() if v is not None}
+    return value
+
+
+def _lean(schema: Any, top: bool = True) -> Any:
+    """Shrink the schema the model is sent, without changing what it may send.
+
+    The profile schema is repeated in every tool and sent on every request, and hosted
+    free tiers cap tokens per minute (Groq: 8,000). Pydantic's full schema made one
+    request cost about that much on its own. Dropped here: titles, defaults (the model
+    should omit what it doesn't know), object-level docstrings (the system prompt covers
+    them) and the "or a numeric string" money alternative. Field descriptions stay: they
+    are what tells the model what a field means.
+    """
+    if isinstance(schema, list):
+        return [_lean(s, False) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if "anyOf" in schema and {"type": "number", "minimum": 0.0} in [
+            {k: v for k, v in alt.items()} for alt in schema["anyOf"]]:
+        # Money: Decimal accepts a JSON number, so number-or-null is all the model needs.
+        lean = {"type": ["number", "null"]}
+    else:
+        lean = {k: _lean(v, False) for k, v in schema.items()
+                if k not in ("title", "default")}
+    if "description" in schema and not (top is False and "properties" in schema):
+        lean["description"] = schema["description"]
+    if "properties" in schema and not top:
+        lean.pop("description", None)
+    return lean
+
+
+_PROFILE_SCHEMA = _lean(_allow_null(_inline_defs(TaxProfile.model_json_schema())))
+# The year picks the rules module; it is not the model's to choose.
+_PROFILE_SCHEMA["properties"].pop("assessment_year", None)
+
+# One line per group, so the model knows each is an object of components (without
+# them it once sent "salary": 1800000). All amounts are annual, in rupees.
+_GROUP_HINTS = {
+    "salary": "Object of annual salary components in rupees, e.g. {\"basic_salary\": 900000, \"hra_received\": 400000}",
+    "house_property": "Object: self-occupied home-loan interest for the year",
+    "other_income": "Object: interest and other income for the year",
+    "deductions": "Object: amounts invested or paid under each section; the engine applies the caps",
+}
+for _name, _hint in _GROUP_HINTS.items():
+    _PROFILE_SCHEMA["properties"][_name]["description"] = _hint
 
 
 # --------------------------------------------------------------------------- #
@@ -162,6 +242,7 @@ def run_tool(name: str, arguments: dict[str, Any], as_of: date | None = None) ->
     """`as_of` is today's date. It is passed in (defaulting to the real date here, at the
     edge) so the engine never reads the clock and tests can pin a date."""
     today = as_of or date.today()
+    arguments = drop_nulls(arguments)
     if name == "calculate_tax":
         profile = TaxProfile.model_validate(arguments["profile"])
         regime = Regime(arguments["regime"])
@@ -173,7 +254,9 @@ def run_tool(name: str, arguments: dict[str, Any], as_of: date | None = None) ->
 
     if name == "suggest_deductions":
         profile = TaxProfile.model_validate(arguments["profile"])
-        return {"suggestions": [s.__dict__ for s in suggest_deductions(profile)]}
+        # Suggestions are dataclasses holding Decimals; convert them the same way
+        # pydantic does for the other tools (Decimal -> string) so json.dumps works.
+        return {"suggestions": to_jsonable_python([s.__dict__ for s in suggest_deductions(profile)])}
 
     if name == "check_filing_requirements":
         profile = TaxProfile.model_validate(arguments["profile"])

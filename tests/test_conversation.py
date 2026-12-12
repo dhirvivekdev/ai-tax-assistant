@@ -40,7 +40,8 @@ class _FakeCompletions:
         self.calls = []
 
     def create(self, **kwargs):
-        self.calls.append(kwargs)
+        # Snapshot the history: the real list keeps growing after this call.
+        self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
         message = self._responses.pop(0)
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -151,3 +152,125 @@ def test_load_env_file_missing_is_a_no_op(tmp_path):
     from assistant.conversation import load_env_file
 
     load_env_file(str(tmp_path / "nope.env"))   # must not raise
+
+
+# Regression from the first live Groq run: the model sent null for an unknown TDS
+# amount, and Groq rejected the call because the schema only allowed number/string.
+
+def test_tool_schema_accepts_null_for_profile_fields():
+    from assistant.tools import _PROFILE_SCHEMA
+
+    props = _PROFILE_SCHEMA["properties"]
+    assert props["tds_deducted"]["type"] == ["number", "null"]
+    assert props["salary"]["properties"]["basic_salary"]["type"] == ["number", "null"]
+    assert "null" in props["salary"]["properties"]["lives_in_metro"]["type"]
+    assert None in props["age_category"]["enum"]
+
+
+def test_null_arguments_mean_not_provided():
+    from assistant.tools import run_tool
+
+    with_nulls = {"profile": {
+        "salary": {"basic_salary": 1200000, "hra_received": None, "lives_in_metro": None},
+        "age_category": None, "tds_deducted": None, "advance_tax_paid": None,
+        "deductions": None,
+    }}
+    without = {"profile": {"salary": {"basic_salary": 1200000}}}
+    assert run_tool("compare_regimes", with_nulls) == run_tool("compare_regimes", without)
+
+
+def test_misnamed_field_goes_back_to_the_model_as_an_error():
+    # The schema must not forbid extra keys (hosts would 400 the whole turn); the
+    # engine rejects them instead and run_turn hands the error back to the model.
+    from assistant.tools import _PROFILE_SCHEMA, run_tool
+    import pytest
+    from pydantic import ValidationError
+
+    assert "additionalProperties" not in _PROFILE_SCHEMA["properties"]["salary"]
+    with pytest.raises(ValidationError):
+        run_tool("compare_regimes", {"profile": {"salary": {"basic": 1200000}}})
+
+
+def test_every_tool_result_is_json_serialisable():
+    # run_turn sends results to the model with json.dumps; suggest_deductions once
+    # returned raw Decimals, so every call reached the model as an error.
+    from assistant.tools import run_tool
+
+    p = {"salary": {"basic_salary": 900000, "hra_received": 300000},
+         "deductions": {"section_80c": 50000}}
+    for name, args in [("calculate_tax", {"profile": p, "regime": "old"}),
+                       ("compare_regimes", {"profile": p}),
+                       ("suggest_deductions", {"profile": p}),
+                       ("check_filing_requirements", {"profile": p, "regime": "new"}),
+                       ("prepare_return", {"profile": p, "regime": "new"})]:
+        json.dumps(run_tool(name, args))
+
+
+def test_tool_schemas_stay_small():
+    # Free hosted tiers cap tokens per minute (Groq: 8,000) and these schemas go out
+    # with every request. The full pydantic schema was ~28k characters, which used the
+    # whole minute's budget in one call. Keep it lean.
+    from assistant.tools import OPENAI_TOOL_SCHEMAS, _PROFILE_SCHEMA
+
+    assert len(json.dumps(OPENAI_TOOL_SCHEMAS)) < 18000
+    assert "assessment_year" not in _PROFILE_SCHEMA["properties"]
+    assert "title" not in json.dumps(_PROFILE_SCHEMA)
+
+
+# Groq validates the model's tool call itself and answers a bad one with a 400. The
+# loop should tell the model and let it retry, not fail the whole turn.
+
+class _Rejected(Exception):
+    status_code = 400
+
+
+class _RejectThenAnswer(FakeClient):
+    def __init__(self, rejections, responses):
+        super().__init__(responses)
+        create, left = self.chat.completions.create, [rejections]
+
+        def flaky(**kwargs):
+            if left[0]:
+                left[0] -= 1
+                self.chat.completions.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+                raise _Rejected("Error code: 400 - Tool call validation failed: /profile/salary")
+            return create(**kwargs)
+        self.chat.completions.create = flaky
+
+
+def test_rejected_tool_call_is_retried_and_notes_removed():
+    from assistant.conversation import _REJECTED_PREFIX, message_text, new_conversation
+
+    client = _RejectThenAnswer(2, [_assistant_msg(content="Done.")])
+    messages = new_conversation() + [{"role": "user", "content": "hi"}]
+
+    out = run_turn(messages, client=client, model="m")
+
+    assert message_text(out[-1]) == "Done."
+    retry = client.calls[1]["messages"]
+    assert message_text(retry[-1]).startswith(_REJECTED_PREFIX)   # the model saw the error
+    assert not any(message_text(m).startswith(_REJECTED_PREFIX) for m in out)
+
+
+def test_tool_call_rejections_give_up_after_the_limit():
+    import pytest
+    from assistant.conversation import new_conversation
+
+    client = _RejectThenAnswer(3, [_assistant_msg(content="never")])
+    with pytest.raises(_Rejected):
+        run_turn(new_conversation() + [{"role": "user", "content": "hi"}], client=client, model="m")
+
+
+def test_other_errors_are_not_retried():
+    import pytest
+    from assistant.conversation import new_conversation
+
+    class Down:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    raise RuntimeError("connection refused")
+
+    with pytest.raises(RuntimeError):
+        run_turn(new_conversation() + [{"role": "user", "content": "hi"}], client=Down, model="m")
