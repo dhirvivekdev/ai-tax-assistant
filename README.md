@@ -26,9 +26,18 @@ Why this matters:
 - It cleanly produces *explainable* output — the engine emits a full breakdown; the LLM
   just describes it.
 
-The boundary is enforced structurally in [`assistant/tools.py`](assistant/tools.py): the
-model can only *call* engine tools, and the engine's output is the only thing ever shown
-to the user as a figure.
+The boundary is enforced in code, not just in the prompt:
+
+- [`assistant/tools.py`](assistant/tools.py): the model can only *call* engine tools.
+- [`assistant/guard.py`](assistant/guard.py): after every reply, each rupee figure is
+  checked against the tool results, the user's own words and the rules module. If the
+  model invented one, it is asked once to fix it; if it still does, the user sees the
+  engine's own text ([`assistant/render.py`](assistant/render.py)) instead of the model's.
+
+What this does and does not guarantee: no *figure* reaches the user unless the engine,
+the user or a rule produced it. It does not check the model's prose (for example, a
+wrong claim about which regime suits someone), which is why every recommendation also
+carries the engine's `citations`.
 
 ---
 
@@ -41,7 +50,7 @@ to the user as a figure.
 ┌─────────────────────────────┐
 │  Conversation layer          │   assistant/conversation.py
 │  (Llama via OpenAI-compatible│   assistant/tools.py
-│   API: Ollama / Groq, tools) │
+│   API: Ollama / Groq, tools) │   assistant/guard.py, render.py
 └──────────────┬──────────────┘
                │ calls tools (never computes)
                ▼
@@ -54,6 +63,8 @@ to the user as a figure.
 └──────────────┬──────────────┘          • calculate_tax(profile, regime)
                │                          • compare_regimes(profile)
                ▼                          • suggest_deductions(profile)
+                                          • check_filing_requirements(...)
+                                          • prepare_return(...)
 ┌─────────────────────────────┐
 │  FastAPI  ⇄  SQLite          │   api/main.py, api/db.py
 │  (HTTP surface + sessions)   │
@@ -83,7 +94,30 @@ Three layers, strictly separated:
   rebate threshold.
 - **Surcharge** with marginal relief, and the new-regime 25% surcharge cap.
 - 4% **health & education cess**, and §288B rounding of the final tax to the nearest ₹10.
-- Regime **comparison** that returns the cheaper option and the amount saved.
+- Regime **comparison** that returns the cheaper option, the amount saved, and a
+  plain-language `explanation` built from the two breakdowns.
+- **Rule citations** on every deduction line, suggestion and breakdown (for example
+  "Section 80C", "Section 87A", "Section 115BAC(1A)"), so each recommendation names the
+  provision behind it.
+- **Filing requirements** (`engine/filing.py`): whether you must file (section 139(1)),
+  ITR-1 vs ITR-2, due date, belated-return window, section 234F late fee, and whether the
+  old regime is still open (section 115BAC(6)). "Today" is passed in; the engine never
+  reads the clock.
+- **Return draft**: ITR-shaped sections (salary, other sources, deductions, tax, taxes
+  paid) with refund or amount payable. A worksheet to review, not a filed return. Interest
+  under 234A/B/C is not computed, and the draft says so.
+
+### Deduction hints
+`suggest_deductions` flags unused 80C / 80CCD(1B) / 80D headroom, prompts for rent when HRA
+is received but no rent is entered, and flags home-loan interest below the 24(b) cap. Each
+hint names its section and says it only helps under the old regime.
+
+### Documents (Form 16)
+`parsing/form16.py` reads a Form 16 / salary-slip PDF and proposes a draft profile. It is
+heuristic, so it never computes and never saves on its own:
+- API: `POST /sessions/{id}/documents/form16` (PDF, 10 MB limit) returns the detected
+  figures and a draft profile for the user to confirm, then `PUT /sessions/{id}/profile`.
+- Chat: type `/load path\to\form16.pdf`; the figures are read back for confirmation.
 
 ### Scope of v1
 - Resident individual taxpayer (NRI / RNOR out of scope).
@@ -126,6 +160,7 @@ conversation — no paid credits needed for development. Two easy options:
 ollama pull llama3.1
 pip install -e ".[assistant]"
 python -m assistant.conversation        # works with the built-in defaults
+# resume a saved chat:  python -m assistant.conversation <session_id>
 ```
 
 **Option B — Groq (free hosted tier, very fast):**
@@ -183,18 +218,25 @@ ai-tax-assistant/
 ├── engine/                    # PURE, TESTED CORE — no I/O, no AI
 │   ├── models.py              # TaxProfile, TaxBreakdown (pydantic)
 │   ├── rules_ay2026_27.py     # versioned rules as data; cite source at top
-│   └── calculator.py          # calculate_tax, compare_regimes, suggest_deductions
+│   ├── calculator.py          # calculate_tax, compare_regimes, suggest_deductions
+│   └── filing.py              # filing_requirements, prepare_return
 ├── api/
 │   ├── main.py                # FastAPI app
 │   └── db.py                  # SQLite session storage
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
-│   └── tools.py               # tool schemas wrapping the engine
+│   ├── tools.py               # tool schemas wrapping the engine
+│   ├── guard.py               # rejects figures the engine did not produce
+│   └── render.py              # engine-only text, used as the fallback
 ├── parsing/
 │   └── form16.py              # PDF → prefilled inputs
 └── tests/
     ├── test_calculator.py     # worked examples, both regimes
-    └── test_regime_compare.py
+    ├── test_regime_compare.py
+    ├── test_filing.py         # filing rules, return draft, citations
+    ├── test_guard.py          # the model cannot show an invented figure
+    ├── test_parsing.py        # Form 16 parser incl. a real generated PDF
+    └── test_api.py            # endpoints, upload
 ```
 
 ## Build status
@@ -203,11 +245,20 @@ ai-tax-assistant/
 |------:|-------------|--------|
 | 1 | Tax engine + pytest (both regimes, deductions, rebate, surcharge, cess) | ✅ done — engine tests passing |
 | 2 | FastAPI wrapper + SQLite sessions | ✅ done — endpoint tests passing, serves over HTTP |
-| 3 | LLM conversation layer (tool calling, Llama via Ollama/Groq) | 🟡 working + tool-loop tested (needs a running model) |
-| 4 | Form 16 / salary-slip PDF parsing | 🟡 heuristic scaffold |
+| 3 | LLM conversation layer (tool calling, Llama via Ollama/Groq) | 🟡 loop, figure guard and persistence tested with a fake model; not yet exercised against a live model |
+| 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 40 passing** (33 engine + 7 API). Run `pytest -q`.
+**Test suite: 97 passing.** Run `pytest -q`.
+
+### Known limits
+- The Form 16 parser is label-matching; unusual layouts can be missed, which is why
+  nothing is calculated until the user confirms the figures.
+- Filing rules (due dates, 234F fee, ITR-1 limit, 115BAC(6)) were confirmed from
+  secondary sources, not the notified forms. Verify on incometax.gov.in; see
+  [`engine/rules_ay2026_27.py`](engine/rules_ay2026_27.py).
+- Whether a belated return can still elect the old regime is contested between tribunal
+  benches; the engine takes the cautious reading (new regime only) and says so.
 
 ## Maintaining the rules each year
 
