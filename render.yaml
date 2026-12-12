@@ -1,0 +1,35 @@
+# Render blueprint: https://render.com/docs/blueprint-spec
+# New > Blueprint, pick this repository, then fill in the two secrets it asks for.
+services:
+  - type: web
+    name: ai-tax-assistant
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: pip install ".[api,assistant,parsing]"
+    # --proxy-headers: Render sits in front of the app, so the visitor's address comes
+    # from X-Forwarded-For (trusted via FORWARDED_ALLOW_IPS below, which avoids quoting
+    # a "*" in the shell). The per-visitor limit uses it; a visitor can forge that
+    # header, which is why there is also a site-wide daily cap.
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT --proxy-headers
+    healthCheckPath: /health
+    envVars:
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b
+      - key: LLM_API_KEY          # your Groq key; entered in the dashboard, never in git
+        sync: false
+      - key: APP_PASSWORD         # visitors must enter this; share it with who you choose
+        sync: false
+      - key: CHAT_LIMIT_PER_HOUR  # AI messages per visitor per hour
+        value: "20"
+      - key: CHAT_LIMIT_PER_DAY   # AI messages for the whole site per day (Groq free: ~200k tokens/day)
+        value: "120"
+      # The free plan has no persistent disk: saved sessions are lost on each deploy or
+      # restart. With a paid disk mounted at /data, set TAX_DB_PATH=/data/tax_assistant.db.

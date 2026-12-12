@@ -188,6 +188,31 @@ tool-calling server works, so you can swap models or hosts without touching code
 
 ---
 
+## Deploy (Render, free tier)
+
+[`render.yaml`](render.yaml) describes the service, so deploying is a few clicks:
+
+1. Sign in at [render.com](https://render.com) with GitHub.
+2. **New > Blueprint**, choose this repository, and approve.
+3. Render asks for the two secrets: `LLM_API_KEY` (your Groq key) and `APP_PASSWORD`
+   (what visitors must type). Neither ever goes into git.
+4. Wait for the build, then open the `onrender.com` URL. The browser asks for the
+   password; any username works.
+
+Every push to `main` redeploys. What protects a public copy:
+
+| Setting | Default | Why |
+|---|---|---|
+| `APP_PASSWORD` | unset (open) | Every chat message spends one shared model quota. With a password, only people you give it to can use it. `/health` stays open for Render's checks. |
+| `CHAT_LIMIT_PER_HOUR` | 30 (20 in `render.yaml`) | AI messages per visitor per hour. Counted by address, which a visitor can spoof, hence the cap below. |
+| `CHAT_LIMIT_PER_DAY` | 150 (120 in `render.yaml`) | AI messages for the whole site per day, sized to Groq's free 200,000 tokens a day. |
+| `TAX_DB_PATH` | `tax_assistant.db` in the repo | Where sessions are stored. |
+
+The engine-only endpoints and the **Your details** form are not limited: they cost
+nothing. Free instances sleep after about 15 minutes idle, so the first visit after a
+pause takes around 30 seconds. They also have no persistent disk, so saved sessions are
+lost on each deploy or restart; chats still work, they just start fresh.
+
 ## Example runs
 
 **New regime — the Budget 2025 headline.** A salaried person earning ₹12.75 lakh pays
@@ -237,6 +262,7 @@ ai-tax-assistant/
 │   ├── main.py                # FastAPI app
 │   ├── chat.py                # web chat endpoints (wrap the same run_turn loop)
 │   ├── uploads.py             # Form 16 upload checks, shared by both endpoints
+│   ├── security.py            # optional site password, AI message limits
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
 │   └── db.py                  # SQLite session storage
 ├── assistant/
@@ -253,7 +279,8 @@ ai-tax-assistant/
     ├── test_guard.py          # the model cannot show an invented figure
     ├── test_parsing.py        # Form 16 parser incl. a real generated PDF
     ├── test_api.py            # endpoints, upload
-    └── test_chat_api.py       # web chat endpoints, with a fake model
+    ├── test_chat_api.py       # web chat endpoints, with a fake model
+    └── test_security.py       # site password and AI message limits
 ```
 
 ## Build status
@@ -267,7 +294,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 163 passing.** Run `pytest -q`.
+**Test suite: 178 passing.** Run `pytest -q`.
 
 ### Known limits
 - Smaller models (such as `gpt-oss-20b`) misquote figures more often. The guard catches
