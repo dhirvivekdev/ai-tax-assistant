@@ -118,6 +118,11 @@ CORRECTION = CORRECTION_MARKER + (
     "and quote its output exactly, or ask the user for the missing input. Rewrite the reply."
 )
 
+EMPTY_REPLY = CORRECTION_MARKER + (
+    "Your last reply was empty. Tell the user in plain language what the tool results "
+    "above mean for them, quoting the figures exactly."
+)
+
 TOOL_CALL_REJECTED = CORRECTION_MARKER + (
     "Your last tool call was rejected before it ran: {error}\n"
     "Call the tool again with valid JSON that matches its schema exactly. Each group "
@@ -248,22 +253,35 @@ def run_turn(
 
         tool_calls = getattr(message, "tool_calls", None)
         if not tool_calls:
-            bad = ungrounded_figures(message_text(message), messages[:-1])
-            if not bad:
+            # Two ways a final reply can fail: it quotes figures the engine never
+            # produced, or it is empty (seen live: a tool call, then no text at all).
+            reply = message_text(message).strip()
+            bad = ungrounded_figures(reply, messages[:-1]) if reply else []
+            if reply and not bad:
+                if first_bad is not None:
+                    # Drop the failed reply and our correction: an empty assistant
+                    # message can make later requests fail, and a rejected one carries
+                    # figures the engine never produced.
+                    del messages[first_bad:-1]
                 return messages
             if first_bad is None:
                 first_bad = len(messages) - 1
-                figures = ", ".join(f"₹{b:,}" for b in bad)
-                messages.append({"role": "user", "content": CORRECTION.format(figures=figures)})
+                if bad:
+                    figures = ", ".join(f"₹{b:,}" for b in bad)
+                    messages.append({"role": "user", "content": CORRECTION.format(figures=figures)})
+                else:
+                    messages.append({"role": "user", "content": EMPTY_REPLY})
                 continue
             # Second failure: show the engine's words, not the model's.
             del messages[first_bad:]   # drop both rejected replies and the correction request
             if turn_results:
                 name, result = turn_results[-1]
                 text = render_tool_result(name, result)
-            else:
+            elif bad:
                 text = ("I can only quote figures the tax engine has calculated. "
                         "Please share your income details and I'll run the numbers.")
+            else:
+                text = "Sorry, I didn't manage to reply to that. Please send it again."
             messages.append({"role": "assistant", "content": text})
             return messages
 

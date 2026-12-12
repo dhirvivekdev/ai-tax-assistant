@@ -78,8 +78,11 @@ def test_invented_figure_is_corrected_once_then_accepted():
     ])
     msgs = run_turn([{"role": "user", "content": "My basic is 12.75 lakh"}], client=client, model="m")
     assert message_text(msgs[-1]) == "Under the new regime you owe nothing."
-    assert any(m.get("role") == "user" and m["content"].startswith(CORRECTION_MARKER)
-               for m in msgs if isinstance(m, dict))
+    # The model was shown the correction ...
+    assert message_text(client.calls[2]["messages"][-1]).startswith(CORRECTION_MARKER)
+    # ... and once fixed, neither the invented figure nor the correction stays in history.
+    assert all("91,234" not in message_text(m) for m in msgs)
+    assert not any(message_text(m).startswith(CORRECTION_MARKER) for m in msgs)
 
 
 def test_persistent_invention_is_replaced_by_the_engines_own_text():

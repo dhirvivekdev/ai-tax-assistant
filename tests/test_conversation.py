@@ -351,3 +351,44 @@ def test_history_drops_the_models_hidden_reasoning():
     call = next(m for m in sent_back if m.get("tool_calls"))
     assert call["tool_calls"][0]["function"]["name"] == "compare_regimes"
     assert out[-1] == {"role": "assistant", "content": "Done."}
+
+
+# Seen live: the model called compare_regimes, then replied with no text at all, and the
+# page showed "(no reply)".
+
+def _compare_call():
+    return _assistant_msg(tool_calls=[_tool_call("c1", "compare_regimes",
+                                                 {"profile": {"salary": {"basic_salary": 1200000}}})])
+
+
+def test_empty_reply_gets_one_nudge():
+    from assistant.conversation import EMPTY_REPLY, message_text, new_conversation
+
+    client = FakeClient([_compare_call(), _assistant_msg(content=""),
+                         _assistant_msg(content="The new regime is cheaper for you.")])
+    out = run_turn(new_conversation() + [{"role": "user", "content": "12 lakh"}], client=client, model="m")
+
+    assert message_text(client.calls[2]["messages"][-1]) == EMPTY_REPLY
+    assert message_text(out[-1]) == "The new regime is cheaper for you."
+    assert not any(message_text(m) == EMPTY_REPLY for m in out)   # the nudge is not kept
+
+
+def test_empty_twice_shows_the_engine_summary():
+    from assistant.conversation import message_text, new_conversation
+    from assistant.render import render_tool_result
+    from assistant.tools import run_tool
+
+    client = FakeClient([_compare_call(), _assistant_msg(content=None), _assistant_msg(content="  ")])
+    out = run_turn(new_conversation() + [{"role": "user", "content": "12 lakh"}], client=client, model="m")
+
+    expected = render_tool_result("compare_regimes",
+                                  run_tool("compare_regimes", {"profile": {"salary": {"basic_salary": 1200000}}}))
+    assert message_text(out[-1]) == expected
+
+
+def test_empty_twice_without_results_asks_to_resend():
+    from assistant.conversation import message_text, new_conversation
+
+    client = FakeClient([_assistant_msg(content=""), _assistant_msg(content="")])
+    out = run_turn(new_conversation() + [{"role": "user", "content": "hi"}], client=client, model="m")
+    assert "send it again" in message_text(out[-1])
