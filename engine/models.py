@@ -25,6 +25,7 @@ Scope for v1 (note these limits in the README):
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from enum import Enum
 
@@ -98,6 +99,10 @@ class TaxProfile(BaseModel):
     other_income: OtherIncome = Field(default_factory=OtherIncome)
     deductions: Deductions = Field(default_factory=Deductions)
 
+    # Taxes already paid — needed to turn "tax liability" into "refund or payable".
+    tds_deducted: Decimal = Field(default=ZERO, ge=0, description="Total TDS deducted (Form 16 / Form 26AS)")
+    advance_tax_paid: Decimal = Field(default=ZERO, ge=0, description="Advance tax / self-assessment tax already paid")
+
 
 # --------------------------------------------------------------------------- #
 # OUTPUT: TaxBreakdown and its components
@@ -110,6 +115,7 @@ class DeductionLine(BaseModel):
     claimed: Decimal
     allowed: Decimal
     note: str = ""
+    citation: str = Field(default="", description="Statutory provision behind this line")
 
 
 class SlabComputation(BaseModel):
@@ -143,6 +149,7 @@ class TaxBreakdown(BaseModel):
     total_tax: Decimal
 
     effective_rate_percent: Decimal = Field(default=ZERO, description="total_tax / gross_total_income * 100")
+    citations: list[str] = Field(default_factory=list, description="Provisions applied in this computation")
 
 
 class RegimeComparison(BaseModel):
@@ -152,3 +159,62 @@ class RegimeComparison(BaseModel):
     recommended: Regime
     tax_saved: Decimal = Field(description="Liability under the costlier regime minus the recommended one")
     note: str = ""
+    explanation: str = Field(default="", description="Why this regime wins, built from the two breakdowns")
+    citations: list[str] = Field(default_factory=list, description="Provisions behind the recommendation")
+
+
+# --------------------------------------------------------------------------- #
+# OUTPUT: filing requirements and a structured return draft
+# --------------------------------------------------------------------------- #
+
+class FilingStatus(str, Enum):
+    ON_TIME = "on_time"            # on or before the section 139(1) due date
+    BELATED = "belated"            # after the due date, within section 139(4) window
+    WINDOW_CLOSED = "window_closed"
+
+
+class FilingRequirements(BaseModel):
+    """Whether, how and by when the user must file. Pure data derived from the
+    profile and an explicit `as_of` date (the engine never reads the clock)."""
+    assessment_year: str
+    as_of: date
+    filing_required: bool
+    filing_required_reason: str
+    itr_form: str
+    itr_form_reason: str
+    due_date: date
+    belated_deadline: date
+    status: FilingStatus
+    late_fee_234f: Decimal = ZERO
+    old_regime_available: bool
+    regime_note: str = ""
+    documents: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+
+
+class ReturnLine(BaseModel):
+    label: str
+    amount: Decimal
+    citation: str = ""
+
+
+class ReturnSection(BaseModel):
+    name: str
+    lines: list[ReturnLine] = Field(default_factory=list)
+
+
+class ReturnDraft(BaseModel):
+    """A structured, ITR-shaped DRAFT built only from engine figures. It is a
+    worksheet to review before filing on the e-filing portal, not a filed return."""
+    assessment_year: str
+    itr_form: str
+    regime: Regime
+    sections: list[ReturnSection]
+    tax_liability: Decimal = Field(description="Tax + late fee (if any)")
+    taxes_paid: Decimal
+    net_payable: Decimal = Field(description="Positive = tax still to pay; zero if refund due")
+    refund_due: Decimal
+    filing: FilingRequirements
+    warnings: list[str] = Field(default_factory=list)
+    disclaimer: str = ""

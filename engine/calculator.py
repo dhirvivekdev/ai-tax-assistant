@@ -121,6 +121,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
             claimed=d.section_80c,
             allowed=min(d.section_80c, rules.CAP_80C),
             note=f"Capped at ₹{rules.CAP_80C:,}",
+            citation=rules.CITATIONS["80C"],
         ))
 
     if d.section_80ccd_1b > ZERO:
@@ -129,6 +130,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
             claimed=d.section_80ccd_1b,
             allowed=min(d.section_80ccd_1b, rules.CAP_80CCD_1B),
             note=f"Capped at ₹{rules.CAP_80CCD_1B:,}, over and above 80C",
+            citation=rules.CITATIONS["80CCD(1B)"],
         ))
 
     if d.section_80d_self_family > ZERO:
@@ -138,6 +140,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
             claimed=d.section_80d_self_family,
             allowed=min(d.section_80d_self_family, cap),
             note=f"Capped at ₹{cap:,} ({'senior' if senior else 'below 60'})",
+            citation=rules.CITATIONS["80D"],
         ))
 
     if d.section_80d_parents > ZERO:
@@ -147,6 +150,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
             claimed=d.section_80d_parents,
             allowed=min(d.section_80d_parents, cap),
             note=f"Capped at ₹{cap:,} ({'senior parents' if d.parents_are_senior else 'parents below 60'})",
+            citation=rules.CITATIONS["80D"],
         ))
 
     # 80TTB (senior) covers savings + deposit interest; 80TTA (below 60) only savings.
@@ -158,6 +162,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
                 claimed=deposit_interest,
                 allowed=min(deposit_interest, rules.CAP_80TTB),
                 note=f"Capped at ₹{rules.CAP_80TTB:,}",
+                citation=rules.CITATIONS["80TTB"],
             ))
     else:
         if o.savings_account_interest > ZERO:
@@ -166,6 +171,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
                 claimed=o.savings_account_interest,
                 allowed=min(o.savings_account_interest, rules.CAP_80TTA),
                 note=f"Capped at ₹{rules.CAP_80TTA:,}",
+                citation=rules.CITATIONS["80TTA"],
             ))
 
     if d.other_chapter_via > ZERO:
@@ -175,6 +181,7 @@ def _chapter_via_lines(profile: TaxProfile) -> list[DeductionLine]:
             claimed=d.other_chapter_via,
             allowed=d.other_chapter_via,
             note="Allowed as entered in v1 — verify the specific section cap",
+            citation=rules.CITATIONS["other_via"],
         ))
 
     return lines
@@ -189,6 +196,7 @@ def _home_loan_line(profile: TaxProfile) -> DeductionLine | None:
         claimed=interest,
         allowed=min(interest, rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED),
         note=f"Capped at ₹{rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED:,}",
+        citation=rules.CITATIONS["home_loan"],
     )
 
 
@@ -312,6 +320,18 @@ def _finalize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
 
+    citations = [
+        rules.CITATIONS["new_regime" if regime is Regime.NEW else "old_regime"],
+        rules.CITATIONS["std_deduction"],
+    ]
+    citations += [line.citation for line in deduction_lines if line.citation]
+    if rebate > ZERO:
+        citations.append(rules.CITATIONS["rebate_87a"])
+    if surcharge > ZERO:
+        citations.append(rules.CITATIONS["surcharge"])
+    citations += [rules.CITATIONS["cess"], rules.CITATIONS["rounding"]]
+    citations = list(dict.fromkeys(citations))   # de-duplicate, keep order
+
     return TaxBreakdown(
         regime=regime,
         assessment_year=profile.assessment_year,
@@ -329,6 +349,7 @@ def _finalize(
         cess=cess,
         total_tax=total_tax,
         effective_rate_percent=effective_rate,
+        citations=citations,
     )
 
 
@@ -356,6 +377,7 @@ def _calculate_old(profile: TaxProfile) -> TaxBreakdown:
             claimed=profile.salary.hra_received,
             allowed=hra,
             note="Least of HRA received / % of basic / rent − 10% of basic",
+            citation=rules.CITATIONS["hra"],
         ))
 
     home_loan = _home_loan_line(profile)
@@ -395,7 +417,34 @@ def compare_regimes(profile: TaxProfile) -> RegimeComparison:
         recommended=recommended,
         tax_saved=tax_saved,
         note=note,
+        explanation=_explain_comparison(old, new, recommended),
+        citations=list(dict.fromkeys(
+            (old if recommended is Regime.OLD else new).citations + [rules.CITATIONS["new_regime"]]
+        )),
     )
+
+
+def _explain_comparison(old: TaxBreakdown, new: TaxBreakdown, recommended: Regime) -> str:
+    """Plain-language reason built ONLY from figures already in the two breakdowns,
+    so the assistant can quote it instead of improvising an explanation."""
+    old_ded = old.total_deductions
+    new_ded = new.total_deductions
+    parts = [
+        f"Old regime: taxable income ₹{old.taxable_income:,} after deductions of ₹{old_ded:,}, "
+        f"tax ₹{old.total_tax:,}.",
+        f"New regime: taxable income ₹{new.taxable_income:,} after deductions of ₹{new_ded:,}, "
+        f"tax ₹{new.total_tax:,}.",
+    ]
+    if recommended is Regime.NEW:
+        if new.rebate_87a > old.rebate_87a:
+            parts.append(f"The new regime wins mainly because its section 87A rebate (₹{new.rebate_87a:,}) "
+                         f"is larger than the old regime's (₹{old.rebate_87a:,}).")
+        else:
+            parts.append("The new regime's lower slab rates outweigh the deductions the old regime allows.")
+    else:
+        parts.append(f"The old regime wins because its deductions (₹{old_ded:,}, versus ₹{new_ded:,} "
+                     "in the new regime) cut taxable income by more than the new regime's lower rates save.")
+    return " ".join(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -409,6 +458,8 @@ class DeductionSuggestion:
     cap: Decimal
     claimed: Decimal
     message: str
+    citation: str = ""
+    applies_to: str = "old regime only"   # these deductions do not exist in the new regime
 
 
 def suggest_deductions(profile: TaxProfile) -> list[DeductionSuggestion]:
@@ -418,19 +469,40 @@ def suggest_deductions(profile: TaxProfile) -> list[DeductionSuggestion]:
     senior = _is_senior(profile.age_category)
     out: list[DeductionSuggestion] = []
 
-    def add(section: str, claimed: Decimal, cap: Decimal, what: str) -> None:
+    def add(section: str, claimed: Decimal, cap: Decimal, what: str, cite_key: str) -> None:
         headroom = max(ZERO, cap - claimed)
         if headroom > ZERO:
             out.append(DeductionSuggestion(
                 section=section, headroom=headroom, cap=cap, claimed=claimed,
-                message=f"You can still claim up to ₹{headroom:,} under {section} ({what}).",
+                message=(f"You can still claim up to ₹{headroom:,} under {section} ({what}). "
+                         "This only reduces tax if you choose the old regime."),
+                citation=rules.CITATIONS[cite_key],
             ))
 
-    add("80C", d.section_80c, rules.CAP_80C, "PF, ELSS, PPF, LIC, principal repayment")
-    add("80CCD(1B)", d.section_80ccd_1b, rules.CAP_80CCD_1B, "additional NPS contribution")
+    add("80C", d.section_80c, rules.CAP_80C, "PF, ELSS, PPF, LIC, principal repayment", "80C")
+    add("80CCD(1B)", d.section_80ccd_1b, rules.CAP_80CCD_1B, "additional NPS contribution", "80CCD(1B)")
     add("80D self & family", d.section_80d_self_family,
-        rules.CAP_80D_SELF_SENIOR if senior else rules.CAP_80D_SELF_BELOW_60, "health insurance premium")
+        rules.CAP_80D_SELF_SENIOR if senior else rules.CAP_80D_SELF_BELOW_60, "health insurance premium", "80D")
     add("80D parents", d.section_80d_parents,
         rules.CAP_80D_PARENTS_SENIOR if d.parents_are_senior else rules.CAP_80D_PARENTS_BELOW_60,
-        "parents' health insurance premium")
+        "parents' health insurance premium", "80D")
+
+    # Exemption / property prompts: facts the user may not have supplied yet.
+    s = profile.salary
+    if s.hra_received > ZERO and s.rent_paid_annual <= ZERO:
+        out.append(DeductionSuggestion(
+            section="HRA exemption", headroom=ZERO, cap=ZERO, claimed=ZERO,
+            message=("You receive HRA but no rent is entered. If you pay rent, tell me the annual "
+                     "amount: the HRA exemption can reduce taxable income in the old regime."),
+            citation=rules.CITATIONS["hra"],
+        ))
+    hl = profile.house_property.home_loan_interest_self_occupied
+    if 0 < hl < rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED:
+        out.append(DeductionSuggestion(
+            section="24(b)", headroom=rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED - hl,
+            cap=rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED, claimed=hl,
+            message=(f"Home-loan interest of ₹{hl:,} is below the ₹{rules.CAP_HOME_LOAN_INTEREST_SELF_OCCUPIED:,} "
+                     "cap; check the lender's certificate for the full year's interest. Old regime only."),
+            citation=rules.CITATIONS["home_loan"],
+        ))
     return out

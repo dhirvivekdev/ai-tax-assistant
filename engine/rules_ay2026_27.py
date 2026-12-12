@@ -27,6 +27,7 @@ Money is `Decimal` throughout. Never introduce float here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from .models import AgeCategory, Regime
@@ -210,3 +211,70 @@ def old_regime_rules() -> RegimeRules:
         surcharge_max_rate=None,
         cess_percent=CESS_PERCENT,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Rule citations — the statutory provision behind each line the engine emits, so
+# every recommendation can say WHY. Strings only; no logic. Section numbers are
+# under the Income-tax Act, 1961, which still governs AY 2026-27 (the Income-tax
+# Act, 2025 applies from 1 April 2026, i.e. from AY 2027-28 — VERIFY before moving
+# to the next year's rules module).
+# --------------------------------------------------------------------------- #
+
+CITATIONS: dict[str, str] = {
+    "new_regime": "Section 115BAC(1A): new regime slabs; it is the default regime",
+    "old_regime": "Opt-out of section 115BAC(1A); slabs per the First Schedule, Finance Act",
+    "std_deduction": "Section 16(ia): standard deduction from salary",
+    "hra": "Section 10(13A) read with Rule 2A: HRA exemption (old regime)",
+    "home_loan": "Section 24(b): interest on a self-occupied home loan (old regime)",
+    "rebate_87a": "Section 87A: rebate for resident individuals with total income within the limit",
+    "surcharge": "Finance Act (First Schedule, Part III): surcharge on income-tax; capped at 25% under 115BAC",
+    "cess": "Finance Act: 4% Health & Education Cess on tax plus surcharge",
+    "rounding": "Section 288B: tax rounded to the nearest ten rupees",
+    "80C": "Section 80C: PF, ELSS, PPF, LIC, principal repayment etc. (old regime)",
+    "80CCD(1B)": "Section 80CCD(1B): additional NPS contribution (old regime)",
+    "80D": "Section 80D: health-insurance premium (old regime)",
+    "80TTA": "Section 80TTA: savings-account interest (old regime, below 60)",
+    "80TTB": "Section 80TTB: deposit interest for senior citizens (old regime)",
+    "other_via": "Chapter VI-A: other deductions (80E, 80G, 80U ...)",
+}
+
+
+# --------------------------------------------------------------------------- #
+# Filing rules — AY 2026-27. VERIFY ON incometax.gov.in: these were confirmed
+# from secondary sources (ClearTax, Bajaj Finserv, Business Today, taxguru, Dec
+# 2026), not from the notified forms.
+# --------------------------------------------------------------------------- #
+
+# Individuals filing ITR-1 / ITR-2 (no business income, no audit): original due
+# date under section 139(1). (ITR-3 / ITR-4 non-audit cases get 31 Aug 2026 —
+# out of scope, this engine does not handle business income.)
+FILING_DUE_DATE = date(2026, 7, 31)
+
+# Belated return under section 139(4): last date.
+BELATED_RETURN_DEADLINE = date(2026, 12, 31)
+
+# Section 234F late fee for a return filed after the due date.
+LATE_FEE_234F_UP_TO_5L = D(1000)
+LATE_FEE_234F_ABOVE_5L = D(5000)
+LATE_FEE_INCOME_THRESHOLD = D(500000)
+
+# ITR-1 (Sahaj) is open to resident individuals with total income up to ₹50 lakh
+# and no capital gains / business income (v1 scope has neither).
+ITR1_TOTAL_INCOME_LIMIT = D(5000000)
+
+# Section 115BAC(6): a salaried individual's choice of the OLD regime must be made
+# in a return filed on or before the section 139(1) due date. A belated return
+# is therefore treated as new-regime. ONE tribunal bench has ruled otherwise in a
+# Form 10-IE context and benches disagree — flag as "likely", not certain.
+
+DOCUMENT_CHECKLIST: list[str] = [
+    "PAN and Aadhaar (linked)",
+    "Form 16 from each employer (Part A and Part B)",
+    "Form 26AS / Annual Information Statement (AIS) / TIS - match TDS and interest income",
+    "Bank statements or interest certificates (savings and fixed deposits)",
+    "Investment proofs for 80C / 80CCD(1B) / 80D (old regime only)",
+    "Rent receipts and landlord PAN if annual rent exceeds Rs 1 lakh (HRA, old regime)",
+    "Home-loan interest certificate (section 24(b), old regime)",
+    "Bank account number and IFSC for any refund (must be pre-validated)",
+]
