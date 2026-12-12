@@ -23,6 +23,8 @@ services:
         value: https://api.groq.com/openai/v1
       - key: LLM_MODEL
         value: openai/gpt-oss-120b
+      - key: LLM_FALLBACK_MODEL   # used once the main model's daily allowance runs out
+        value: openai/gpt-oss-20b
       - key: LLM_API_KEY          # your Groq key; entered in the dashboard, never in git
         sync: false
       - key: APP_PASSWORD         # visitors must enter this; share it with who you choose
