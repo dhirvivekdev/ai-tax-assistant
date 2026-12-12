@@ -8,17 +8,17 @@ here, the fix belongs in the engine instead.
 
 Run:
     uvicorn api.main:app --reload
-Then open http://127.0.0.1:8000/docs for the interactive API.
+Then open http://127.0.0.1:8000 for the chat page, or /docs for the interactive API.
 """
 
 from __future__ import annotations
 
-import tempfile
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from engine import (
     Regime,
@@ -32,11 +32,17 @@ from engine import (
 )
 
 from . import db
+from .chat import router as chat_router
+from .uploads import read_form16
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()          # ensure the sessions table exists before serving
+    from assistant.conversation import load_env_file
+    load_env_file()       # LLM_* settings for the chat endpoints
     yield
 
 
@@ -49,6 +55,15 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+app.include_router(chat_router)
+
+
+@app.get("/", include_in_schema=False)
+def home() -> FileResponse:
+    """The chat page. Plain HTML + JS, no build step."""
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")
@@ -147,9 +162,6 @@ def return_draft_for_session(session_id: str, regime: Regime | None = None) -> d
 
 # ------------------------------ document prefill ----------------------------- #
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-
-
 @app.post("/sessions/{session_id}/documents/form16")
 async def upload_form16(session_id: str, file: UploadFile) -> dict:
     """Parse a Form 16 / salary-slip PDF into a DRAFT profile.
@@ -158,26 +170,4 @@ async def upload_form16(session_id: str, file: UploadFile) -> dict:
     user and then PUTs the confirmed profile to /sessions/{id}/profile."""
     if db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large (10 MB limit)")
-    if not data.startswith(b"%PDF"):
-        raise HTTPException(status_code=415, detail="Only PDF files are supported")
-
-    from parsing.form16 import ALWAYS_ASK, describe_prefill, prefill_profile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "upload.pdf"      # our own name; never trust the client's filename
-        path.write_bytes(data)
-        try:
-            profile, found = prefill_profile(path)
-        except Exception as exc:             # corrupt / encrypted PDF
-            raise HTTPException(status_code=422, detail=f"Could not read the PDF: {exc}") from exc
-
-    return {
-        "needs_confirmation": True,
-        "detected": {k: str(v) for k, v in found.items()},
-        "summary": describe_prefill(found),
-        "draft_profile": profile.model_dump(mode="json"),
-        "still_need_to_ask": ALWAYS_ASK,
-    }
+    return await read_form16(file)

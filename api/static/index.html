@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tax Assistant · AY 2026-27</title>
+<style>
+  :root {
+    --bg: #f5f4ef; --surface: #ffffff; --surface-2: #fbfaf6; --ink: #1c1c1a; --ink-2: #4a4945; --muted: #77756e;
+    --line: #e5e2d9; --line-2: #efede6;
+    --accent: #0f6b5c; --accent-ink: #0b5045; --accent-soft: #e2f0ec; --bar-other: #c9c6bc;
+    --warn: #8a5300; --warn-soft: #fcf2e1; --bad: #a3261c; --bad-soft: #fbeceb;
+    --radius: 14px; --shadow: 0 1px 2px rgba(28, 28, 26, .04), 0 4px 16px rgba(28, 28, 26, .04);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 17px; }
+  .brand h1 { font-size: 16px; margin: 0; line-height: 1.2; }
+  .brand p { font-size: 12px; margin: 0; color: var(--muted); }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bar-other); }
+  .dot.ok { background: #2e9b57; } .dot.bad { background: var(--bad); }
+  .ghost { background: none; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+  .ghost:hover { background: var(--surface-2); border-color: #d6d3c9; }
+  .disclaimer { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 6px 24px; border-bottom: 1px solid #f3e4c8; }
+
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: 0; }
+
+  /* ---------- chat ---------- */
+  #chat { display: flex; flex-direction: column; min-height: 0; }
+  #log { flex: 1; overflow-y: auto; padding: 28px 28px 12px; display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth; }
+  .row { display: flex; gap: 10px; align-items: flex-start; }
+  .row.user { justify-content: flex-end; }
+  .avatar { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .bubble { max-width: min(640px, 86%); line-height: 1.55; font-size: 15px; }
+  .row.user .bubble { background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; white-space: pre-wrap; }
+  .row.bot .bubble { background: var(--surface); border: 1px solid var(--line); padding: 12px 16px; border-radius: 4px 16px 16px 16px; box-shadow: var(--shadow); }
+  .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin-bottom: 0; }
+  .bubble ul, .bubble ol { margin: 4px 0 8px; padding-left: 20px; } .bubble li { margin: 2px 0; }
+  .bubble h4 { margin: 12px 0 6px; font-size: 15px; } .bubble h4:first-child { margin-top: 0; }
+  .bubble table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; }
+  .bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+  .bubble th { background: var(--surface-2); font-weight: 600; }
+  .bubble code { background: var(--surface-2); border: 1px solid var(--line-2); padding: 0 4px; border-radius: 4px; font-size: 13px; }
+  .bubble .via { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: 12px; color: var(--muted); }
+  .error { display: flex; gap: 12px; align-items: center; background: var(--bad-soft); color: var(--bad); border: 1px solid #f0c9c5; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
+  .error button { margin-left: auto; flex: none; background: var(--surface); border: 1px solid #e4b7b2; color: var(--bad); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: bounce 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+  .slow { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  .starters { display: grid; gap: 8px; margin-left: 38px; max-width: 560px; }
+  .starters button { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; cursor: pointer; color: var(--ink-2); }
+  .starters button:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+
+  #composer { padding: 12px 24px 20px; }
+  .composer-box { display: flex; gap: 8px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px; box-shadow: var(--shadow); }
+  .composer-box:focus-within { border-color: var(--accent); }
+  #input { flex: 1; border: none; outline: none; resize: none; font-size: 15px; padding: 8px 6px; max-height: 160px; background: transparent; }
+  .icon-btn { flex: none; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); padding: 0 12px; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+  .icon-btn:hover { border-color: #d6d3c9; }
+  .send { flex: none; height: 38px; border-radius: 10px; border: none; background: var(--accent); color: #fff; padding: 0 16px; cursor: pointer; font-weight: 600; }
+  .send:hover { background: var(--accent-ink); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .hint-line { font-size: 12px; color: var(--muted); margin: 6px 4px 0; }
+
+  /* ---------- engine panel ---------- */
+  #panel { border-left: 1px solid var(--line); overflow-y: auto; padding: 24px; background: var(--surface-2); }
+  .panel-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
+  .engine-tag { font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
+  .panel-sub { color: var(--muted); font-size: 12px; margin: 0 0 18px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
+  .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .empty { text-align: center; padding: 26px 18px; color: var(--muted); font-size: 14px; }
+  .empty b { color: var(--ink); display: block; font-size: 15px; margin-bottom: 4px; }
+
+  .hero-label { font-size: 14px; color: var(--ink-2); }
+  .hero { font-size: 48px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; margin: 4px 0 2px; }
+  .hero-sub { font-size: 14px; color: var(--ink-2); }
+  .hero-sub b { color: var(--accent-ink); }
+  .bars { margin-top: 18px; display: grid; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; align-items: center; font-size: 13px; position: relative; padding: 3px 0; border-radius: 6px; cursor: default; }
+  .bar-row:hover { background: var(--surface-2); }
+  .bar-track { height: 14px; position: relative; }
+  .bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; background: var(--bar-other); min-width: 2px; transition: width .4s ease; }
+  .bar.win { background: var(--accent); }
+  .bar-val { font-weight: 600; min-width: 84px; text-align: right; }
+  .tip { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); background: var(--ink); color: #fff; font-size: 12px; padding: 8px 10px; border-radius: 8px; line-height: 1.5; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .12s, transform .12s; }
+  .bar-row:hover .tip, .bar-row:focus .tip { opacity: 1; transform: none; }
+  .explain { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; line-height: 1.55; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; color: var(--muted); }
+
+  /* details form */
+  details.card { padding: 0; }
+  details.card > summary { list-style: none; cursor: pointer; padding: 16px 18px; display: flex; align-items: center; gap: 8px; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary h3 { margin: 0; }
+  details.card > summary .chev { margin-left: auto; color: var(--muted); transition: transform .15s; }
+  details[open].card > summary .chev { transform: rotate(180deg); }
+  .summary-line { font-size: 13px; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .form-body { padding: 0 18px 18px; }
+  fieldset { border: none; padding: 0; margin: 0 0 14px; }
+  legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .field label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+  .money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+  .money:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .money span { padding-left: 10px; color: var(--muted); font-size: 14px; }
+  .money input { border: none; outline: none; width: 100%; padding: 8px 10px 8px 4px; background: transparent; font-size: 14px; }
+  .field small { display: block; font-size: 11px; color: var(--muted); min-height: 14px; margin-top: 2px; }
+  select { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--surface); font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+  .form-actions .send { height: 40px; }
+  .form-note { font-size: 12px; color: var(--muted); }
+  .form-error { font-size: 13px; color: var(--bad); margin-top: 8px; }
+
+  table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.kv td { padding: 7px 0; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  table.kv td.r { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
+  table.kv tr.total td { font-weight: 700; border-bottom: none; padding-top: 10px; font-size: 14px; }
+  table.kv tr.sub td { font-weight: 600; }
+  table.kv .note { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+  table.kv th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 10px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+  table.kv th.r { text-align: right; }
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+  .seg button { border: none; background: none; border-radius: 7px; padding: 5px 12px; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 600; }
+  .hint { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line-2); font-size: 13px; line-height: 1.5; }
+  .hint:last-child { border-bottom: none; padding-bottom: 0; }
+  .hint .sec { font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; font-size: 12px; height: fit-content; }
+  .warnline { font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 7px 10px; margin-top: 8px; line-height: 1.45; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+
+  @media (max-width: 960px) {
+    body { overflow-x: hidden; }
+    main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+    header { padding: 10px 14px; gap: 10px; }
+    .brand p, .pill { display: none; }
+    .disclaimer { padding: 6px 14px; }
+    #log { padding: 18px 14px 8px; }
+    #composer { padding: 10px 14px 16px; }
+    .starters { margin-left: 0; }
+    .bubble { max-width: 100%; min-width: 0; }
+    #panel { padding: 18px 14px; }
+    .hero { font-size: 40px; }
+    #chat { min-height: 70vh; }
+    #panel { border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="mark" aria-hidden="true">₹</div>
+  <div class="brand">
+    <h1>AI Tax Assistant</h1>
+    <p>Old vs new regime · Assessment Year 2026-27</p>
+  </div>
+  <span class="spacer"></span>
+  <span class="pill" title="The AI model handling the conversation"><span class="dot" id="modelDot"></span><span id="model">Connecting…</span></span>
+  <button class="ghost" id="newChat" type="button">New chat</button>
+</header>
+<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file.</div>
+
+<main>
+  <section id="chat" aria-label="Chat">
+    <div id="log" aria-live="polite"></div>
+    <form id="composer">
+      <div class="composer-box">
+        <input type="file" id="file" accept="application/pdf" hidden>
+        <button class="icon-btn" type="button" id="attach" title="Upload your Form 16 (PDF)">📎 Form 16</button>
+        <textarea id="input" rows="1" placeholder="Tell me about your income…" autocomplete="off" aria-label="Message"></textarea>
+        <button class="send" id="send" type="submit">Send</button>
+      </div>
+      <p class="hint-line">Enter to send · Shift+Enter for a new line</p>
+    </form>
+  </section>
+
+  <aside id="panel" aria-label="Tax engine results">
+    <h2 class="panel-title">Your tax <span class="engine-tag">Engine-calculated</span></h2>
+    <p class="panel-sub">Every figure on this side comes straight from the tested tax engine, never from the AI.</p>
+    <div id="summary"></div>
+    <details class="card" id="detailsCard">
+      <summary><h3>Your details</h3><span class="summary-line" id="detailsLine"></span><span class="chev">▾</span></summary>
+      <form class="form-body" id="profileForm" novalidate></form>
+    </details>
+    <div id="results"></div>
+  </aside>
+</main>
+
+<script>
+const $ = (s, root = document) => root.querySelector(s);
+const log = $("#log"), input = $("#input"), sendBtn = $("#send"), attachBtn = $("#attach"), fileInput = $("#file");
+let sessionId = null;          // a new conversation per page load (history lives on the server)
+let busy = false;
+let breakdownTab = null;
+const state = {};              // latest engine result per tool, plus the profile it used
+
+/* ---------------- formatting ---------------- */
+const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+function money(v) {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isFinite(n) ? "₹" + inr.format(n) : String(v);
+}
+function inWords(v) {            // "₹18 lakh" helper under the form inputs
+  const n = num(v);
+  if (!n) return "";
+  const fmt = (x) => (Math.round(x * 100) / 100).toLocaleString("en-IN");
+  if (n >= 1e7) return "₹" + fmt(n / 1e7) + " crore";
+  if (n >= 1e5) return "₹" + fmt(n / 1e5) + " lakh";
+  return money(n);
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dateStr = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const regimeName = (r) => r === "old" ? "Old regime" : "New regime";
+
+// A small Markdown subset for the assistant's replies. The text is escaped first, so
+// no HTML from the model is ever rendered.
+function md(text) {
+  const lines = esc(text).split(/\r?\n/);
+  const out = [];
+  const inline = (s) => s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isItem = (l) => /^\s*([-*•]|\d+[.)])\s+/.test(l);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (isRow(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+      let html = "<table><thead><tr>" + cells(line).map((c) => `<th>${c}</th>`).join("") + "</tr></thead><tbody>";
+      for (i += 2; i < lines.length && isRow(lines[i]); i++) html += "<tr>" + cells(lines[i]).map((c) => `<td>${c}</td>`).join("") + "</tr>";
+      out.push(html + "</tbody></table>");
+      continue;
+    }
+    if (isItem(line)) {
+      const ordered = /^\s*\d+[.)]/.test(line);
+      const items = [];
+      for (; i < lines.length && isItem(lines[i]); i++) items.push("<li>" + inline(lines[i].replace(/^\s*([-*•]|\d+[.)])\s+/, "")) + "</li>");
+      out.push((ordered ? "<ol>" : "<ul>") + items.join("") + (ordered ? "</ol>" : "</ul>"));
+      continue;
+    }
+    const h = line.match(/^\s*#{1,6}\s+(.*)$/);
+    if (h) { out.push(`<h4>${inline(h[1])}</h4>`); i++; continue; }
+    if (!line.trim() || /^\s*(---+|\*\*\*+)\s*$/.test(line)) { i++; continue; }
+    const para = [];
+    for (; i < lines.length && lines[i].trim() && !isRow(lines[i]) && !isItem(lines[i]) && !/^\s*#/.test(lines[i]); i++) para.push(inline(lines[i]));
+    if (para.length) out.push("<p>" + para.join("<br>") + "</p>"); else { out.push("<p>" + inline(line) + "</p>"); i++; }
+  }
+  return out.join("");
+}
+
+/* ---------------- chat log ---------------- */
+function scrollDown() { log.scrollTop = log.scrollHeight; }
+function addUser(text) {
+  const row = document.createElement("div");
+  row.className = "row user";
+  row.innerHTML = `<div class="bubble"></div>`;
+  $(".bubble", row).textContent = text;
+  log.appendChild(row); scrollDown();
+}
+function addBot(html) {
+  const row = document.createElement("div");
+  row.className = "row bot";
+  row.innerHTML = `<div class="avatar" aria-hidden="true">₹</div><div class="bubble">${html}</div>`;
+  log.appendChild(row); scrollDown();
+  return row;
+}
+function addError(message, retry) {
+  const div = document.createElement("div");
+  div.className = "error";
+  div.innerHTML = `<span>${esc(message)}</span>`;
+  if (retry) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = "Try again";
+    b.onclick = () => { div.remove(); retry(); };
+    div.appendChild(b);
+  }
+  log.appendChild(div); scrollDown();
+}
+function showTyping() {
+  const row = addBot(`<div class="typing" aria-label="Thinking"><i></i><i></i><i></i></div>`);
+  // Free-tier rate limits can make a reply take a while; say so instead of looking stuck.
+  const timer = setTimeout(() => {
+    const note = document.createElement("div");
+    note.className = "slow";
+    note.textContent = "Still working. The free AI tier may be pausing for its rate limit.";
+    $(".bubble", row).appendChild(note);
+  }, 12000);
+  return () => { clearTimeout(timer); row.remove(); };
+}
+function greet() {
+  addBot(md("Hi! Tell me about your income and I'll compare the **old and new tax regimes**, point out deductions you may be missing, and explain what you need to file.\n\nYou can also upload your Form 16, or fill in **Your details** on the right."));
+  const s = document.createElement("div");
+  s.className = "starters";
+  for (const q of [
+    "I earn ₹12 lakh a year, all basic salary. Which regime is better?",
+    "My salary is ₹18 lakh with ₹4 lakh HRA. I pay ₹30,000 rent a month in Mumbai and invest ₹1.5 lakh in 80C.",
+    "Do I need to file a return this year, and which ITR form?",
+  ]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = q;
+    b.onclick = () => send(q);
+    s.appendChild(b);
+  }
+  log.appendChild(s);
+}
+
+/* ---------------- API ---------------- */
+async function api(path, options = {}) {
+  const r = await fetch(path, options);
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    let detail = data && data.detail;
+    if (Array.isArray(detail)) detail = detail.map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`).join("; ");
+    const err = new Error(detail || r.statusText); err.status = r.status; throw err;
+  }
+  return data;
+}
+const postJSON = (path, body) => api(path, { method: body === undefined ? "POST" : "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+async function ensureSession() {
+  if (!sessionId) sessionId = (await api("/chat/sessions", { method: "POST" })).session_id;
+  return sessionId;
+}
+function setBusy(on) {
+  busy = on;
+  sendBtn.disabled = on; attachBtn.disabled = on;
+  $("#calcBtn") && ($("#calcBtn").disabled = on);
+}
+async function runTurn(makeRequest) {
+  setBusy(true);
+  const stopTyping = showTyping();
+  try {
+    let data;
+    try {
+      data = await makeRequest(await ensureSession());
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      sessionId = null;                       // the server lost the session: start a fresh one
+      data = await makeRequest(await ensureSession());
+    }
+    stopTyping();
+    const tools = (data.results || []).filter((r) => !r.result?.error);
+    let html = md(data.reply || "(no reply)");
+    if (tools.length) html += `<div class="via">Figures from the tax engine: ${[...new Set(tools.map((t) => t.tool.replace(/_/g, " ")))].join(", ")}</div>`;
+    addBot(html);
+    for (const r of tools) {
+      state[r.tool] = r.result;
+      if (r.profile) state.profile = r.profile;
+    }
+    if (tools.length) { renderPanel(); fillForm(state.profile); }
+  } catch (e) {
+    stopTyping();
+    addError(e.message, () => runTurn(makeRequest));
+  } finally {
+    setBusy(false);
+    input.focus();
+  }
+}
+function send(text) {
+  text = text.trim();
+  if (busy || !text) return;
+  log.querySelector(".starters")?.remove();
+  addUser(text);
+  runTurn((id) => postJSON(`/chat/${id}/messages`, { message: text }));
+}
+function upload(file) {
+  if (busy || !file) return;
+  log.querySelector(".starters")?.remove();
+  addUser("📎 " + file.name);
+  runTurn((id) => { const fd = new FormData(); fd.append("file", file); return api(`/chat/${id}/form16`, { method: "POST", body: fd }); });
+}
+
+/* ---------------- details form ---------------- */
+// Each field maps to a path in the TaxProfile the engine takes.
+const FIELDS = [
+  { group: "Salary (per year)", items: [
+    ["salary.basic_salary", "Basic salary (+ DA)"], ["salary.hra_received", "HRA received"],
+    ["salary.other_allowances", "Other allowances", "Special allowance, LTA, bonus"], ["salary.rent_paid_annual", "Rent you pay", "For the whole year"],
+  ]},
+  { group: "Other income and home loan", items: [
+    ["other_income.savings_account_interest", "Savings interest"], ["other_income.fixed_deposit_interest", "FD interest"],
+    ["other_income.other", "Other income"], ["house_property.home_loan_interest_self_occupied", "Home-loan interest", "Self-occupied home"],
+  ]},
+  { group: "Deductions (old regime)", items: [
+    ["deductions.section_80c", "80C", "PF, PPF, ELSS, LIC…"], ["deductions.section_80ccd_1b", "80CCD(1B)", "Extra NPS"],
+    ["deductions.section_80d_self_family", "80D: self & family", "Health insurance"], ["deductions.section_80d_parents", "80D: parents"],
+  ]},
+  { group: "Tax already paid", items: [
+    ["tds_deducted", "TDS deducted", "From Form 16 / 26AS"], ["advance_tax_paid", "Advance / self-assessment tax"],
+  ]},
+];
+const get = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+function set(obj, path, value) {
+  const keys = path.split("."); let o = obj;
+  for (const k of keys.slice(0, -1)) o = o[k] ??= {};
+  o[keys.at(-1)] = value;
+}
+function buildForm() {
+  const f = $("#profileForm");
+  let html = `<fieldset><legend>About you</legend><div class="grid">
+      <div class="field"><label for="age">Age</label><select id="age" name="age_category">
+        <option value="below_60">Below 60</option><option value="senior_60_to_80">60 to 80</option><option value="super_senior_80_plus">80 or above</option></select></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="salary.lives_in_metro"> I live in Delhi, Mumbai, Kolkata or Chennai</label></div>
+    </div></fieldset>`;
+  for (const g of FIELDS) {
+    html += `<fieldset><legend>${g.group}</legend><div class="grid">`;
+    for (const [path, label, help] of g.items) {
+      const id = "f-" + path.replace(/\W/g, "-");
+      html += `<div class="field"><label for="${id}">${label}</label>
+        <div class="money"><span>₹</span><input id="${id}" name="${path}" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+        <small data-for="${path}" data-help="${esc(help || "")}">${esc(help || "")}</small></div>`;
+    }
+    html += `</div>`;
+    if (g.group.startsWith("Deductions")) html += `<label class="check" style="margin-top:8px"><input type="checkbox" name="deductions.parents_are_senior"> My parents are senior citizens (60+)</label>`;
+    html += `</fieldset>`;
+  }
+  html += `<div class="form-actions"><button class="send" type="submit" id="calcBtn">Calculate</button>
+    <span class="form-note">Runs the tax engine directly. No AI involved, so it's instant.</span></div><div class="form-error" id="formError"></div>`;
+  f.innerHTML = html;
+  f.addEventListener("input", (e) => {
+    if (e.target.closest(".money")) {
+      e.target.value = e.target.value.replace(/[^\d]/g, "");
+      const small = $(`small[data-for="${e.target.name}"]`, f);
+      small.textContent = inWords(e.target.value) || small.dataset.help;
+    }
+  });
+  f.addEventListener("submit", (e) => { e.preventDefault(); calculateFromForm(); });
+}
+function fillForm(profile) {
+  if (!profile) return;
+  const f = $("#profileForm");
+  for (const el of f.querySelectorAll("input[name], select[name]")) {
+    const v = get(profile, el.name);
+    if (el.type === "checkbox") el.checked = !!v;
+    else if (el.tagName === "SELECT") el.value = v || "below_60";
+    else {
+      el.value = num(v) ? String(Math.round(num(v))) : "";
+      const small = $(`small[data-for="${el.name}"]`, f);
+      if (small) small.textContent = inWords(el.value) || small.dataset.help;
+    }
+  }
+  updateDetailsLine(profile);
+}
+function readForm() {
+  const profile = {};
+  for (const el of $("#profileForm").querySelectorAll("input[name], select[name]")) {
+    if (el.type === "checkbox") set(profile, el.name, el.checked);
+    else if (el.tagName === "SELECT") set(profile, el.name, el.value);
+    else if (el.value) set(profile, el.name, el.value);
+  }
+  return profile;
+}
+function updateDetailsLine(profile) {
+  const s = profile.salary || {};
+  const gross = num(s.basic_salary) + num(s.hra_received) + num(s.other_allowances);
+  $("#detailsLine").textContent = gross ? `· salary ${inWords(gross)}` : "";
+}
+async function calculateFromForm() {
+  const profile = readForm();
+  $("#formError").textContent = "";
+  setBusy(true);
+  try {
+    const id = await ensureSession();
+    await api(`/sessions/${id}/profile`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
+    const [cmp, sug] = await Promise.all([postJSON("/compare", profile), postJSON("/suggest-deductions", profile)]);
+    state.compare_regimes = cmp; state.suggest_deductions = sug; state.profile = profile;
+    delete state.calculate_tax;
+    // Refresh filing / return cards only if they were already showing.
+    const q = (r) => `?regime=${r}`;
+    if (state.check_filing_requirements) state.check_filing_requirements = await postJSON("/filing-requirements" + q(cmp.recommended), profile);
+    if (state.prepare_return) state.prepare_return = await postJSON("/return-draft" + q(state.prepare_return.regime), profile);
+    breakdownTab = cmp.recommended;
+    renderPanel(); updateDetailsLine(profile);
+    $("#panel").scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) {
+    $("#formError").textContent = "Couldn't calculate: " + e.message;
+  } finally {
+    setBusy(false);
+  }
+}
+
+/* ---------------- results panel ---------------- */
+const chips = (list) => list && list.length ? `<div class="chips">${list.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>` : "";
+
+function summaryCard(cmp) {
+  const win = cmp.recommended, lose = win === "new" ? "old" : "new";
+  const w = win === "new" ? cmp.new_regime : cmp.old_regime;
+  const max = Math.max(num(cmp.new_regime.total_tax), num(cmp.old_regime.total_tax), 1);
+  const bar = (key) => {
+    const b = key === "new" ? cmp.new_regime : cmp.old_regime;
+    const pct = (num(b.total_tax) / max) * 100;
+    return `<div class="bar-row" tabindex="0">
+      <span>${regimeName(key)}</span>
+      <div class="bar-track"><div class="bar ${key === win ? "win" : ""}" style="width:${pct}%"></div></div>
+      <span class="bar-val num">${money(b.total_tax)}</span>
+      <div class="tip">${regimeName(key)}<br>Taxable income ${money(b.taxable_income)}<br>Effective rate ${num(b.effective_rate_percent).toFixed(2)}%</div>
+    </div>`;
+  };
+  const saved = num(cmp.tax_saved);
+  return `<div class="card">
+    <div class="hero-label">You pay the least under the <b>${regimeName(win).toLowerCase()}</b></div>
+    <div class="hero num">${money(w.total_tax)}</div>
+    <div class="hero-sub">${saved > 0 ? `That's <b>${money(saved)}</b> less than the ${regimeName(lose).toLowerCase()}.` : "Both regimes cost the same for you."} Effective rate ${num(w.effective_rate_percent).toFixed(2)}%.</div>
+    <div class="bars" role="img" aria-label="Total tax: new regime ${money(cmp.new_regime.total_tax)}, old regime ${money(cmp.old_regime.total_tax)}">${bar("new")}${bar("old")}</div>
+    ${cmp.explanation ? `<p class="explain">${esc(cmp.explanation)}</p>` : ""}
+    ${cmp.note ? `<p class="explain">${esc(cmp.note)}</p>` : ""}
+    ${chips(cmp.citations)}
+  </div>`;
+}
+
+function breakdownTable(b) {
+  const minus = (v) => num(v) ? "−" + money(v) : money(0);
+  let rows = `<tr><td>Gross total income</td><td class="r">${money(b.gross_total_income)}</td></tr>
+    <tr><td>Standard deduction</td><td class="r">${minus(b.standard_deduction)}</td></tr>`;
+  for (const d of b.deduction_lines || []) {
+    const capped = num(d.claimed) !== num(d.allowed);
+    const note = [capped ? `you entered ${money(d.claimed)}` : "", d.note].filter(Boolean).join(" · ");
+    rows += `<tr><td>${esc(d.label)}${note ? `<span class="note">${esc(note)}</span>` : ""}</td><td class="r">${minus(d.allowed)}</td></tr>`;
+  }
+  rows += `<tr class="sub"><td>Taxable income</td><td class="r">${money(b.taxable_income)}</td></tr>`;
+  const slabs = (b.slabs || []).filter((s) => num(s.income_in_slab) > 0);
+  if (slabs.length) {
+    rows += `<tr><th>Slab</th><th class="r">Tax</th></tr>`;
+    rows += slabs.map((s) => `<tr><td>${money(s.lower)} – ${s.upper === null ? "above" : money(s.upper)} at ${num(s.rate_percent)}%<span class="note">${money(s.income_in_slab)} of your income</span></td><td class="r">${money(s.tax)}</td></tr>`).join("");
+  }
+  rows += `<tr><th>Tax</th><th></th></tr><tr><td>Tax on income</td><td class="r">${money(b.tax_before_rebate)}</td></tr>`;
+  if (num(b.rebate_87a)) rows += `<tr><td>Rebate u/s 87A</td><td class="r">${minus(b.rebate_87a)}</td></tr>`;
+  if (num(b.surcharge)) rows += `<tr><td>Surcharge${b.surcharge_note ? `<span class="note">${esc(b.surcharge_note)}</span>` : ""}</td><td class="r">${money(b.surcharge)}</td></tr>`;
+  rows += `<tr><td>Health & education cess</td><td class="r">${money(b.cess)}</td></tr>
+    <tr class="total"><td>Total tax</td><td class="r">${money(b.total_tax)}</td></tr>`;
+  return `<table class="kv">${rows}</table>${chips(b.citations)}`;
+}
+
+function renderPanel() {
+  const cmp = state.compare_regimes, single = state.calculate_tax;
+  $("#summary").innerHTML = cmp ? summaryCard(cmp)
+    : single ? `<div class="card"><div class="hero-label">${regimeName(single.regime)}</div><div class="hero num">${money(single.total_tax)}</div><div class="hero-sub">Effective rate ${num(single.effective_rate_percent).toFixed(2)}%</div></div>`
+    : `<div class="card empty"><b>No calculation yet</b>Chat with the assistant, upload a Form 16, or fill in your details below.</div>`;
+  $("#detailsCard").open = !cmp && !single;
+
+  const parts = [];
+  if (cmp) {
+    breakdownTab ??= cmp.recommended;
+    const b = breakdownTab === "old" ? cmp.old_regime : cmp.new_regime;
+    parts.push(`<div class="card"><h3>How it's calculated</h3>
+      <div class="seg" role="tablist">${["new", "old"].map((k) => `<button type="button" role="tab" aria-selected="${k === breakdownTab}" data-tab="${k}" class="${k === breakdownTab ? "on" : ""}">${regimeName(k)}</button>`).join("")}</div>
+      ${breakdownTable(b)}</div>`);
+  } else if (single) {
+    parts.push(`<div class="card"><h3>How it's calculated</h3>${breakdownTable(single)}</div>`);
+  }
+
+  const sug = state.suggest_deductions;
+  if (sug) {
+    const list = sug.suggestions || [];
+    parts.push(`<div class="card"><h3>Deductions you could still claim</h3>${list.length
+      ? list.map((s) => `<div class="hint"><span class="sec">${esc(s.section)}</span><div>${esc(s.message)}</div></div>`).join("")
+      : '<p class="explain" style="margin:0">No unused deductions found for these details.</p>'}</div>`);
+  }
+
+  const f = state.check_filing_requirements;
+  if (f) {
+    const status = { on_time: ["#2e9b57", "On time"], belated: ["#b7791f", "Belated: after the due date"], window_closed: ["#a3261c", "Filing window closed"] }[f.status] || ["#999", f.status];
+    parts.push(`<div class="card"><h3>Filing</h3><table class="kv">
+      <tr><td>Do you need to file?</td><td class="r">${f.filing_required ? "Yes" : "No"}</td></tr>
+      <tr><td>Form<span class="note">${esc(f.itr_form_reason)}</span></td><td class="r">${esc(f.itr_form)}</td></tr>
+      <tr><td>Due date</td><td class="r">${dateStr(f.due_date)}</td></tr>
+      <tr><td>Last date for a belated return</td><td class="r">${dateStr(f.belated_deadline)}</td></tr>
+      <tr><td>Status today</td><td class="r"><span class="status"><span class="dot" style="background:${status[0]}"></span>${esc(status[1])}</span></td></tr>
+      ${num(f.late_fee_234f) ? `<tr><td>Late fee u/s 234F</td><td class="r">${money(f.late_fee_234f)}</td></tr>` : ""}
+      <tr><td>Old regime still available?</td><td class="r">${f.old_regime_available ? "Yes" : "No"}</td></tr></table>
+      <p class="explain">${esc(f.filing_required_reason)}${f.regime_note ? " " + esc(f.regime_note) : ""}</p>
+      ${(f.documents || []).length ? `<p class="explain"><b>Keep these ready</b></p><ul class="plain">${f.documents.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}
+      ${(f.warnings || []).map((w) => `<div class="warnline">${esc(w)}</div>`).join("")}
+      ${chips(f.citations)}</div>`);
+  }
+
+  const r = state.prepare_return;
+  if (r) {
+    const refund = num(r.refund_due) > 0;
+    let rows = "";
+    for (const sec of r.sections || []) {
+      rows += `<tr><th colspan="2">${esc(sec.name)}</th></tr>` + sec.lines.map((l) =>
+        `<tr><td>${esc(l.label)}${l.citation ? `<span class="note">${esc(l.citation)}</span>` : ""}</td><td class="r">${money(l.amount)}</td></tr>`).join("");
+    }
+    rows += `<tr><th colspan="2">Result</th></tr>
+      <tr><td>Tax liability</td><td class="r">${money(r.tax_liability)}</td></tr>
+      <tr><td>Taxes already paid</td><td class="r">${money(r.taxes_paid)}</td></tr>
+      <tr class="total"><td>${refund ? "Refund due to you" : "Still to pay"}</td><td class="r">${money(refund ? r.refund_due : r.net_payable)}</td></tr>`;
+    parts.push(`<div class="card"><h3>Return draft · ${esc(r.itr_form)} · ${regimeName(r.regime)}</h3><table class="kv">${rows}</table>
+      ${(r.warnings || []).map((w) => `<div class="warnline">${esc(w)}</div>`).join("")}
+      ${r.disclaimer ? `<p class="explain">${esc(r.disclaimer)}</p>` : ""}</div>`);
+  }
+
+  $("#results").innerHTML = parts.join("");
+  $("#results").querySelectorAll("[data-tab]").forEach((btn) => btn.onclick = () => { breakdownTab = btn.dataset.tab; renderPanel(); });
+}
+
+/* ---------------- wiring ---------------- */
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 160) + "px"; }
+$("#composer").addEventListener("submit", (e) => { e.preventDefault(); const t = input.value; input.value = ""; autosize(); send(t); });
+input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#composer").requestSubmit(); } });
+input.addEventListener("input", autosize);
+attachBtn.onclick = () => fileInput.click();
+fileInput.onchange = () => { upload(fileInput.files[0]); fileInput.value = ""; };
+$("#newChat").onclick = () => {
+  if (busy) return;
+  sessionId = null; breakdownTab = null;
+  for (const k of Object.keys(state)) delete state[k];
+  log.innerHTML = ""; buildForm(); $("#detailsLine").textContent = "";
+  renderPanel(); greet(); input.focus();
+};
+
+api("/chat/info").then((i) => { $("#model").textContent = i.model; $("#modelDot").classList.add("ok"); })
+  .catch(() => { $("#model").textContent = "AI unavailable"; $("#modelDot").classList.add("bad"); });
+buildForm();
+renderPanel();
+greet();
+input.focus();
+
+// Preview hook for screenshots and demos: /?demo fills the form and calculates.
+if (new URLSearchParams(location.search).has("demo")) {
+  fillForm({ salary: { basic_salary: 900000, hra_received: 400000, other_allowances: 500000, rent_paid_annual: 360000, lives_in_metro: true }, deductions: { section_80c: 150000 } });
+  calculateFromForm();
+}
+</script>
+</body>
+</html>
