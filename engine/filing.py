@@ -13,7 +13,7 @@ Design choices worth understanding:
 - "Must I file?" (section 139(1)) looks at income BEFORE Chapter VI-A deductions and
   compares it with the basic exemption. We use the lowest (old-regime, age-based)
   exemption, i.e. the conservative reading: telling someone they need not file when
-  they must is worse than the reverse. VERIFY against incometax.gov.in.
+  they must is worse than the reverse.
 - The old regime is only offered when the return is filed by the section 139(1) due
   date (section 115BAC(6)). After that, `old_regime_available` is False and
   `prepare_return` warns if the old regime is requested anyway.
@@ -116,10 +116,9 @@ def filing_requirements(profile: TaxProfile, regime: Regime, as_of: date) -> Fil
     if old_available:
         regime_note = "You can choose either regime in this return (section 115BAC(6))."
     else:
-        regime_note = ("The due date has passed. For salaried individuals the old regime must be chosen "
-                       "in a return filed by the due date, so a belated return is generally treated as "
-                       "new-regime (section 115BAC(6)). Tribunal benches have differed, so confirm with "
-                       "a CA before relying on the old regime.")
+        regime_note = ("The due date has passed. A salaried individual can choose the old regime only in "
+                       "a return filed by the due date, so a belated return is filed under the new regime "
+                       "(section 115BAC(6)).")
 
     if status is FilingStatus.BELATED:
         warnings.append(f"The due date ({rules.FILING_DUE_DATE:%d %b %Y}) has passed. You can still file a "
@@ -130,6 +129,10 @@ def filing_requirements(profile: TaxProfile, regime: Regime, as_of: date) -> Fil
                         "Ask a CA or check the portal about options for a late return.")
     warnings.append("The figures here follow ITR-1/ITR-2 scope: salary, one self-occupied property, "
                     "other-sources income. Capital gains and business income are not handled.")
+
+    if form.startswith("ITR-1"):
+        warnings.append("ITR-1 is not allowed if you are a company director, held unlisted shares, have "
+                        "foreign assets or income, or are carrying forward a loss. Use ITR-2 in those cases.")
 
     citations = [
         "Section 139(1): obligation to file and due date",

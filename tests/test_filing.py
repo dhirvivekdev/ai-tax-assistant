@@ -194,3 +194,8 @@ def test_home_loan_headroom_suggestion():
                    house_property=HousePropertyIncome(home_loan_interest_self_occupied=D(120000)))
     s = next(x for x in suggest_deductions(p) if x.section == "24(b)")
     assert s.headroom == 80000
+
+
+def test_itr1_lists_the_disqualifiers_it_cannot_check():
+    f = filing_requirements(salaried(1500000), Regime.NEW, ON_TIME)
+    assert any("company director" in w for w in f.warnings)

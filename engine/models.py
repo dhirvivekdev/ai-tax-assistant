@@ -56,11 +56,11 @@ class SalaryIncome(BaseModel):
     """Raw salary components. Gross salary = basic + hra_received + other_allowances.
     The HRA *exemption* (old regime only) is computed by the engine from basic,
     hra_received, rent_paid_annual, and lives_in_metro — do not pre-compute it here."""
-    basic_salary: Decimal = Field(default=ZERO, ge=0)
+    basic_salary: Decimal = Field(default=ZERO, ge=0, description="Basic pay, plus dearness allowance if it counts for retirement benefits")
     hra_received: Decimal = Field(default=ZERO, ge=0)
     other_allowances: Decimal = Field(default=ZERO, ge=0, description="LTA, special allowance, bonuses, etc.")
     rent_paid_annual: Decimal = Field(default=ZERO, ge=0, description="Annual rent paid; used for HRA exemption (old regime)")
-    lives_in_metro: bool = Field(default=False, description="Metro cities get a higher HRA exemption ceiling")
+    lives_in_metro: bool = Field(default=False, description="True ONLY for Delhi, Mumbai, Kolkata or Chennai (AY 2026-27); other cities are false")
 
 
 class HousePropertyIncome(BaseModel):

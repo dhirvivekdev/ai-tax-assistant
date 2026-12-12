@@ -8,17 +8,18 @@ These figures are encoded as DATA, not scattered magic numbers, so that moving t
 a new assessment year is a new `rules_ayXXXX_XX.py` file plus new tests — never a
 rewrite of the calculator.
 
-⚠️  VERIFY EVERY NUMBER IN THIS FILE against an authoritative source before relying
-    on it. Tax slabs, the 87A rebate limit, the standard deduction, surcharge
-    thresholds and the cess rate change yearly and differ between regimes.
+Checked on 12 December 2026 against Income Tax Department pages:
+  - Salaried individuals, AY 2026-27 (slabs by age, surcharge, cess, 87A limits,
+    Chapter VI-A caps, 24(b), ITR-1 eligibility, old-regime option deadline)
+    https://www.incometax.gov.in/iec/foportal/help/individual/return-applicable-1
+  - ITR-1 FAQs: https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/ITR1-FAQ
+  - Section 234F: https://www.incometaxindia.gov.in/w/section-234f-8
+  - 87A marginal relief: https://wm.incometaxindia.gov.in/w/what-is-rebate-under-section-87a-for-f.y-2025-26-and-who-can-claim-it-
+  - Standard deduction (s.16(ia)), HRA (s.10(13A), Rule 2A), belated return (s.139(4)):
+    pages on incometaxindia.gov.in.
 
-    Primary source : https://incometax.gov.in
-    Budget basis   : Union Budget 2025 (presented 01 Feb 2025), which overhauled
-                     the NEW regime for FY 2025-26 / AY 2026-27.
-
-    The values below reflect the Budget 2025 announcements to the best of the
-    author's knowledge. They are CONFIDENCE-FLAGGED, not certified. Each block
-    notes what to confirm. Do not treat this as tax advice — see README.
+Rates change every Budget and due dates can be extended by circular, so re-check
+before relying on them. Educational use only; see README.
 ===============================================================================
 
 Money is `Decimal` throughout. Never introduce float here.
@@ -57,7 +58,7 @@ class Slab:
 
 # --------------------------------------------------------------------------- #
 # NEW REGIME — default regime under section 115BAC for AY 2026-27.
-# VERIFY: Budget 2025 revised slabs. Standard deduction ₹75,000 (salaried).
+# Budget 2025 revised slabs. Standard deduction ₹75,000 (salaried).
 #         Full 87A rebate for total income up to ₹12,00,000 (rebate up to ₹60,000),
 #         which — stacked with the ₹75,000 standard deduction — is the headline
 #         "no tax up to ₹12.75 lakh salary" figure.
@@ -80,8 +81,7 @@ NEW_REGIME_87A_MAX_REBATE = D(60000)       # cap on the rebate amount
 
 # --------------------------------------------------------------------------- #
 # OLD REGIME — opt-in. Slabs unchanged for several years; basic exemption depends
-# on age. VERIFY exemption thresholds and that the old regime still exists in this
-# form for AY 2026-27.
+# on age.
 #   below 60      : exemption ₹2,50,000
 #   senior 60-80  : exemption ₹3,00,000
 #   super senior  : exemption ₹5,00,000
@@ -117,7 +117,7 @@ def old_regime_slabs(age_category: AgeCategory) -> list[Slab]:
 
 
 # --------------------------------------------------------------------------- #
-# Chapter VI-A deduction caps (OLD regime). VERIFY each cap.
+# Chapter VI-A deduction caps (OLD regime).
 # --------------------------------------------------------------------------- #
 
 CAP_80C = D(150000)                 # 80C / 80CCC / 80CCD(1) combined ceiling
@@ -141,7 +141,6 @@ HRA_RENT_MINUS_BASIC_PERCENT = D(10)   # rent paid in excess of 10% of basic
 # --------------------------------------------------------------------------- #
 # Surcharge — applies to the income-tax (before cess), for BOTH regimes, on high
 # total incomes. Marginal relief applies and is handled by the calculator.
-# VERIFY thresholds and the new-regime cap.
 #   > ₹50 lakh   : 10%
 #   > ₹1 crore   : 15%
 #   > ₹2 crore   : 25%
@@ -168,7 +167,6 @@ NEW_REGIME_SURCHARGE_MAX_RATE = D(25)   # 115BAC caps surcharge at 25%
 
 # --------------------------------------------------------------------------- #
 # Health & Education Cess — on (income-tax + surcharge), both regimes.
-# VERIFY: 4% for AY 2026-27.
 # --------------------------------------------------------------------------- #
 
 CESS_PERCENT = D(4)
@@ -243,9 +241,7 @@ CITATIONS: dict[str, str] = {
 
 
 # --------------------------------------------------------------------------- #
-# Filing rules — AY 2026-27. VERIFY ON incometax.gov.in: these were confirmed
-# from secondary sources (ClearTax, Bajaj Finserv, Business Today, taxguru, Dec
-# 2026), not from the notified forms.
+# Filing rules — AY 2026-27. Sources are listed at the top of this module.
 # --------------------------------------------------------------------------- #
 
 # Individuals filing ITR-1 / ITR-2 (no business income, no audit): original due
@@ -267,8 +263,7 @@ ITR1_TOTAL_INCOME_LIMIT = D(5000000)
 
 # Section 115BAC(6): a salaried individual's choice of the OLD regime must be made
 # in a return filed on or before the section 139(1) due date. A belated return
-# is therefore treated as new-regime. ONE tribunal bench has ruled otherwise in a
-# Form 10-IE context and benches disagree — flag as "likely", not certain.
+# is therefore new-regime.
 
 DOCUMENT_CHECKLIST: list[str] = [
     "PAN and Aadhaar (linked)",

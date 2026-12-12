@@ -254,11 +254,13 @@ ai-tax-assistant/
 ### Known limits
 - The Form 16 parser is label-matching; unusual layouts can be missed, which is why
   nothing is calculated until the user confirms the figures.
-- Filing rules (due dates, 234F fee, ITR-1 limit, 115BAC(6)) were confirmed from
-  secondary sources, not the notified forms. Verify on incometax.gov.in; see
-  [`engine/rules_ay2026_27.py`](engine/rules_ay2026_27.py).
-- Whether a belated return can still elect the old regime is contested between tribunal
-  benches; the engine takes the cautious reading (new regime only) and says so.
+- Rates, limits and filing rules were checked against Income Tax Department pages on
+  12 December 2026; sources are listed in
+  [`engine/rules_ay2026_27.py`](engine/rules_ay2026_27.py). Re-check after any circular.
+- Not modelled: employer NPS (80CCD(2)), which also applies in the new regime; let-out
+  property; capital gains; business income.
+- The 80D cap for self and family follows the taxpayer's age; a senior spouse is not
+  captured.
 
 ## Maintaining the rules each year
 
