@@ -6,7 +6,7 @@ layer that actually runs them. THIS is the boundary that enforces the cardinal r
 the model may only *call* these tools; it never computes tax itself. Whatever the
 engine returns is the source of truth and is what gets shown to the user.
 
-The same three tools are emitted in two shapes from a single source of truth:
+The same tools are emitted in two shapes from a single source of truth:
   - OPENAI_TOOL_SCHEMAS  → OpenAI-compatible (Ollama / Groq / Llama, vLLM, etc.).
                            This is what the conversation layer uses by default.
   - MCP_TOOL_SCHEMAS     → MCP tool shape, for an optional MCP server.
@@ -19,6 +19,7 @@ inlined — many local tool-calling runtimes don't resolve JSON-Schema reference
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from engine import (
@@ -26,6 +27,8 @@ from engine import (
     TaxProfile,
     calculate_tax,
     compare_regimes,
+    filing_requirements,
+    prepare_return,
     suggest_deductions,
 )
 
@@ -104,6 +107,26 @@ _SPECS: list[_ToolSpec] = [
         properties={"profile": _PROFILE_SCHEMA},
         required=["profile"],
     ),
+    _ToolSpec(
+        name="check_filing_requirements",
+        description=(
+            "Tell the user whether they must file, which ITR form applies, the due date and "
+            "belated-return deadline, any late fee, whether the old regime is still open, and "
+            "which documents to gather. Call this when the user asks about filing."
+        ),
+        properties={"profile": _PROFILE_SCHEMA, "regime": {"type": "string", "enum": ["old", "new"]}},
+        required=["profile", "regime"],
+    ),
+    _ToolSpec(
+        name="prepare_return",
+        description=(
+            "Build a structured return draft (income, deductions, tax, taxes paid, refund or "
+            "amount payable) for ONE regime. Use after the regime is chosen and the user has "
+            "confirmed their TDS / taxes paid. It is a worksheet, not a filed return."
+        ),
+        properties={"profile": _PROFILE_SCHEMA, "regime": {"type": "string", "enum": ["old", "new"]}},
+        required=["profile", "regime"],
+    ),
 ]
 
 # OpenAI-compatible (Ollama, Groq, vLLM, …) — the default for the Llama-based layer.
@@ -135,7 +158,10 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
 # JSON-serialisable output. Numbers here come straight from the engine.
 # --------------------------------------------------------------------------- #
 
-def run_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def run_tool(name: str, arguments: dict[str, Any], as_of: date | None = None) -> dict[str, Any]:
+    """`as_of` is today's date. It is passed in (defaulting to the real date here, at the
+    edge) so the engine never reads the clock and tests can pin a date."""
+    today = as_of or date.today()
     if name == "calculate_tax":
         profile = TaxProfile.model_validate(arguments["profile"])
         regime = Regime(arguments["regime"])
@@ -148,5 +174,13 @@ def run_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "suggest_deductions":
         profile = TaxProfile.model_validate(arguments["profile"])
         return {"suggestions": [s.__dict__ for s in suggest_deductions(profile)]}
+
+    if name == "check_filing_requirements":
+        profile = TaxProfile.model_validate(arguments["profile"])
+        return filing_requirements(profile, Regime(arguments["regime"]), today).model_dump(mode="json")
+
+    if name == "prepare_return":
+        profile = TaxProfile.model_validate(arguments["profile"])
+        return prepare_return(profile, Regime(arguments["regime"]), today).model_dump(mode="json")
 
     raise ValueError(f"Unknown tool: {name!r}")

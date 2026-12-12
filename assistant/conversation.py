@@ -18,19 +18,22 @@ Examples
   • Groq (free tier, fast): set LLM_BASE_URL=https://api.groq.com/openai/v1,
     LLM_API_KEY=<your groq key>, LLM_MODEL=llama-3.3-70b-versatile.
 
-Cardinal rule, enforced structurally:
+Cardinal rule, enforced in code (not just in the prompt):
   - The model NEVER computes tax. It only fills a TaxProfile and calls a tool.
-  - Engine output is the source of truth; we display the engine's numbers, never the
-    model's restatement of them. The system prompt says so, and the only figures we
-    ever surface come from `run_tool(...)` output.
+  - After each reply, `guard.ungrounded_figures` checks every rupee figure against the
+    tool results, the user's own words and the rules. If the model invented one, it gets
+    one chance to fix it; after that the user sees the engine's own rendering
+    (`render.render_tool_result`) instead of the model's text.
 """
 
 from __future__ import annotations
 
 import json
 import os
-from typing import Any
+from typing import Any, Callable
 
+from .guard import CORRECTION_MARKER, ungrounded_figures
+from .render import render_tool_result
 from .tools import OPENAI_TOOL_SCHEMAS, run_tool
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"   # Ollama's OpenAI-compatible endpoint
@@ -47,25 +50,49 @@ def _config() -> tuple[str, str, str]:
 SYSTEM_PROMPT = """\
 You are a careful assistant for Indian income tax (Assessment Year 2026-27). Your job
 is to (1) collect the user's financial details through friendly conversation, (2) call
-the calculation tools, and (3) explain the results in plain language.
+the tools, and (3) explain the results in plain language.
 
 HARD RULES — never break these:
 - You do NOT calculate, estimate, or state any tax figure yourself. ALL numbers come
-  from the tools (calculate_tax, compare_regimes, suggest_deductions). If you need a
-  number, call a tool. Never do arithmetic in your head and present it as the answer.
+  from the tools (calculate_tax, compare_regimes, suggest_deductions,
+  check_filing_requirements, prepare_return). If you need a number, call a tool. Never
+  do arithmetic in your head and present it as the answer. A checker rejects any rupee
+  figure that is not in a tool result or in something the user said.
 - When you report figures, use exactly what the tool returned. Do not round, adjust,
   or "correct" them.
+- Every recommendation must name the rule behind it: tool results carry `citations` and
+  `citation` fields; quote them (e.g. "Section 80C") instead of paraphrasing from memory.
 - Collect only what's missing. Ask for income (salary breakdown, interest income),
-  age category, rent/HRA, home-loan interest, and deductions (80C, 80D, 80CCD(1B)),
-  one or two questions at a time — don't interrogate.
+  age category, rent/HRA, home-loan interest, deductions (80C, 80D, 80CCD(1B)) and TDS
+  already deducted, one or two questions at a time — don't interrogate.
 - Default to compare_regimes so the user sees both regimes and your recommendation.
+- When the user asks about filing, the due date, which ITR form, or a refund, call
+  check_filing_requirements; when they want the return prepared, confirm their regime
+  and TDS, then call prepare_return. If check_filing_requirements says the old regime is
+  not available, say so before recommending it.
+- If the user supplies figures from a document (Form 16), read them back and get a
+  confirmation before calculating. Documents are parsed heuristically and can be wrong.
 - This is educational tooling, not certified tax advice. Say so when appropriate.
 """
+
+CORRECTION = CORRECTION_MARKER + (
+    "Your last reply stated these amounts, which are not in any tool result or in what "
+    "the user told me: {figures}. Do not compute or estimate. Either call the right tool "
+    "and quote its output exactly, or ask the user for the missing input. Rewrite the reply."
+)
+
+ToolHook = Callable[[str, dict[str, Any], dict[str, Any]], None]
 
 
 def new_conversation() -> list[dict[str, Any]]:
     """Start a message history seeded with the system prompt."""
     return [{"role": "system", "content": SYSTEM_PROMPT}]
+
+
+def message_text(message: Any) -> str:
+    """Text of a message that may be a dict (ours) or an SDK object (the model's)."""
+    content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+    return content or ""
 
 
 def _client():
@@ -77,17 +104,30 @@ def _client():
     return OpenAI(base_url=base_url, api_key=api_key)
 
 
-def run_turn(messages: list[dict[str, Any]], client: Any | None = None, model: str | None = None) -> list[dict[str, Any]]:
+def run_turn(
+    messages: list[dict[str, Any]],
+    client: Any | None = None,
+    model: str | None = None,
+    on_tool: ToolHook | None = None,
+) -> list[dict[str, Any]]:
     """Advance the conversation by one user turn, resolving any tool calls the model
     makes against the real engine, and return the updated message list.
 
     `messages` is the running OpenAI-format history. `client`/`model` can be injected
     (the test suite passes a fake client) — otherwise they come from the environment.
-    The final assistant message after this returns holds the text shown to the user.
+    `on_tool(name, arguments, result)` is called after each successful tool run (the CLI
+    uses it to persist the profile and result to SQLite).
+
+    The final message is guard-checked: if it quotes a figure the engine never produced,
+    the model is asked once to fix it, and failing that the engine's own rendering of the
+    latest tool result replaces it. The last message's text is what the user sees.
     """
     client = client or _client()
     if model is None:
         model = _config()[2]
+
+    turn_results: list[tuple[str, dict[str, Any]]] = []
+    first_bad: int | None = None   # index of the first rejected assistant message
 
     while True:
         response = client.chat.completions.create(
@@ -101,6 +141,23 @@ def run_turn(messages: list[dict[str, Any]], client: Any | None = None, model: s
 
         tool_calls = getattr(message, "tool_calls", None)
         if not tool_calls:
+            bad = ungrounded_figures(message_text(message), messages[:-1])
+            if not bad:
+                return messages
+            if first_bad is None:
+                first_bad = len(messages) - 1
+                figures = ", ".join(f"₹{b:,}" for b in bad)
+                messages.append({"role": "user", "content": CORRECTION.format(figures=figures)})
+                continue
+            # Second failure: show the engine's words, not the model's.
+            del messages[first_bad:]   # drop both rejected replies and the correction request
+            if turn_results:
+                name, result = turn_results[-1]
+                text = render_tool_result(name, result)
+            else:
+                text = ("I can only quote figures the tax engine has calculated. "
+                        "Please share your income details and I'll run the numbers.")
+            messages.append({"role": "assistant", "content": text})
             return messages
 
         # Run every tool the model asked for against the engine, feed results back.
@@ -109,6 +166,9 @@ def run_turn(messages: list[dict[str, Any]], client: Any | None = None, model: s
                 arguments = json.loads(call.function.arguments or "{}")
                 result = run_tool(call.function.name, arguments)
                 content = json.dumps(result)
+                turn_results.append((call.function.name, result))
+                if on_tool is not None:
+                    on_tool(call.function.name, arguments, result)
             except Exception as exc:  # surface engine/validation errors to the model
                 content = json.dumps({"error": str(exc)})
             messages.append({
@@ -118,21 +178,68 @@ def run_turn(messages: list[dict[str, Any]], client: Any | None = None, model: s
             })
 
 
-def chat_repl() -> None:
-    """Minimal terminal REPL for manual testing of the conversation layer."""
+def document_message(summary: str, draft_profile: dict[str, Any], still_need: list[str]) -> dict[str, str]:
+    """User-role message carrying figures read from an uploaded document. They enter the
+    guard's allowed set (they came from the user's own paperwork) but the model is told
+    to confirm them first, since the parser is heuristic."""
+    return {
+        "role": "user",
+        "content": (
+            "I uploaded my Form 16. Please confirm these figures with me before calculating "
+            "anything, and ask for what the document cannot tell you "
+            f"({', '.join(still_need)}).\n{summary}\n"
+            f"Draft profile: {json.dumps(draft_profile)}"
+        ),
+    }
+
+
+def chat_repl(session_id: str | None = None) -> None:
+    """Terminal REPL. Persists the profile and last result to SQLite so a chat can be
+    resumed with `python -m assistant.conversation <session_id>`. Type `/load file.pdf`
+    to pre-fill from a Form 16."""
+    from api import db
+    from engine import TaxProfile
+
+    db.init_db()
     base_url, _, model = _config()
-    print("AI Tax Assistant (AY 2026-27). Educational only — not tax advice.")
-    print(f"Using model '{model}' at {base_url}")
-    print("Type your question, or 'quit' to exit.\n")
     messages = new_conversation()
+    if session_id and db.get_session(session_id):
+        saved = db.get_session(session_id)["profile"]
+        if saved:
+            messages.append({"role": "user", "content": f"Resuming. My saved details: {json.dumps(saved)}"})
+    else:
+        session_id = db.create_session()
+
+    def persist(name: str, arguments: dict[str, Any], result: dict[str, Any]) -> None:
+        if "profile" in arguments:
+            db.save_profile(session_id, TaxProfile.model_validate(arguments["profile"]).model_dump())
+            db.save_result(session_id, result)
+
+    print("AI Tax Assistant (AY 2026-27). Educational only — not tax advice.")
+    print(f"Using model '{model}' at {base_url}   |   session {session_id}")
+    print("Type your question, '/load <form16.pdf>' to pre-fill, or 'quit' to exit.\n")
     while True:
         user = input("you > ").strip()
         if user.lower() in {"quit", "exit"}:
             break
-        messages.append({"role": "user", "content": user})
-        messages = run_turn(messages)
-        print(f"\nassistant > {messages[-1].content}\n")
+        if user.startswith("/load "):
+            from parsing.form16 import ALWAYS_ASK, describe_prefill, prefill_profile
+
+            try:
+                profile, found = prefill_profile(user[6:].strip().strip('"'))
+            except Exception as exc:
+                print(f"\nCould not read that file: {exc}\n")
+                continue
+            summary = describe_prefill(found)
+            print(f"\n{summary}\n")
+            messages.append(document_message(summary, profile.model_dump(mode="json"), ALWAYS_ASK))
+        else:
+            messages.append({"role": "user", "content": user})
+        messages = run_turn(messages, on_tool=persist)
+        print(f"\nassistant > {message_text(messages[-1])}\n")
 
 
 if __name__ == "__main__":
-    chat_repl()
+    import sys
+
+    chat_repl(sys.argv[1] if len(sys.argv) > 1 else None)
