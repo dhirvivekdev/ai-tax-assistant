@@ -249,7 +249,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 97 passing.** Run `pytest -q`.
+**Test suite: 138 passing.** Run `pytest -q`.
 
 ### Known limits
 - The Form 16 parser is label-matching; unusual layouts can be missed, which is why

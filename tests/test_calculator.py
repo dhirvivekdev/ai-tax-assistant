@@ -235,3 +235,38 @@ def test_total_tax_never_negative(income, regime):
     assert bd.total_tax >= D(0)
     assert bd.taxable_income >= D(0)
     assert bd.tax_after_rebate >= D(0)
+
+
+# --- rebate and surcharge edge cases ------------------------------------- #
+
+def _salary_with_taxable(taxable: int, regime: Regime, age: str = "below_60") -> TaxProfile:
+    """Salary that lands exactly on `taxable` after the standard deduction."""
+    std = 75000 if regime is Regime.NEW else 50000
+    return TaxProfile.model_validate({"age_category": age, "salary": {"basic_salary": str(taxable + std)}})
+
+
+@pytest.mark.parametrize("regime, taxable, expected", [
+    # Old regime has no marginal relief on 87A: 12,500 + 200 = 12,700, plus 4% cess.
+    (Regime.OLD, 501000, 13210),
+    # 50L: tax at threshold 10,80,000 + 10,000 extra income = 10,90,000, plus cess.
+    (Regime.NEW, 5010000, 1133600),
+    # 1Cr: threshold tax 25,80,000 + 10% surcharge = 28,38,000; + 10,000; plus cess.
+    (Regime.NEW, 10010000, 2961920),
+    # 2Cr: threshold tax 55,80,000 + 15% = 64,17,000; + 10,000; plus cess.
+    (Regime.NEW, 20010000, 6684080),
+    # Old regime 5Cr: threshold tax 1,48,12,500 + 25% = 1,85,15,625; + 10,000; plus cess.
+    (Regime.OLD, 50010000, 19266650),
+])
+def test_threshold_tax(regime, taxable, expected):
+    assert calculate_tax(_salary_with_taxable(taxable, regime), regime).total_tax == D(expected)
+
+
+@pytest.mark.parametrize("regime", [Regime.OLD, Regime.NEW])
+@pytest.mark.parametrize("age", ["below_60", "senior_60_to_80", "super_senior_80_plus"])
+@pytest.mark.parametrize("threshold", [500000, 1200000, 5000000, 10000000, 20000000, 50000000])
+def test_earning_more_never_lowers_tax(regime, age, threshold):
+    taxes = [
+        calculate_tax(_salary_with_taxable(threshold + step, regime, age), regime).total_tax
+        for step in (-10000, -100, 0, 100, 10000, 100000, 1000000)
+    ]
+    assert taxes == sorted(taxes)

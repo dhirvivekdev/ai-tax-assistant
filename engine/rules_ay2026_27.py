@@ -187,6 +187,7 @@ class RegimeRules:
     surcharge_bands: list[SurchargeBand]
     surcharge_max_rate: Decimal | None   # None = no cap (old regime)
     cess_percent: Decimal
+    rebate_marginal_relief: bool = False   # 87A relief just above the limit
 
 
 def new_regime_rules() -> RegimeRules:
@@ -198,6 +199,7 @@ def new_regime_rules() -> RegimeRules:
         surcharge_bands=SURCHARGE_BANDS,
         surcharge_max_rate=NEW_REGIME_SURCHARGE_MAX_RATE,
         cess_percent=CESS_PERCENT,
+        rebate_marginal_relief=True,   # new regime only (proviso to section 87A)
     )
 
 

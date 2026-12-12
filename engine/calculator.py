@@ -229,13 +229,14 @@ def _slab_tax(taxable_income: Decimal, slabs: list[Slab]) -> list[SlabComputatio
 # --------------------------------------------------------------------------- #
 
 def _rebate_87a(taxable_income: Decimal, tax_before_rebate: Decimal, r: RegimeRules) -> Decimal:
-    """Full rebate if total income is within the limit. Includes marginal relief
-    just above the limit (new regime): tax payable cannot exceed the income earned
-    beyond the rebate threshold."""
+    """Full rebate if total income is within the limit. The new regime also gets
+    marginal relief just above it: tax cannot exceed the income earned beyond the
+    limit. The old regime has no such relief, so its rebate simply stops."""
     if taxable_income <= r.rebate_income_limit:
         return min(tax_before_rebate, r.rebate_max)
+    if not r.rebate_marginal_relief:
+        return ZERO
 
-    # Marginal relief band: income slightly over the limit.
     excess_over_limit = taxable_income - r.rebate_income_limit
     if tax_before_rebate > excess_over_limit:
         # Cap the post-rebate tax at the excess income — express as a rebate amount.
@@ -243,35 +244,35 @@ def _rebate_87a(taxable_income: Decimal, tax_before_rebate: Decimal, r: RegimeRu
     return ZERO
 
 
-def _surcharge(taxable_income: Decimal, tax_after_rebate: Decimal, r: RegimeRules) -> tuple[Decimal, str]:
+def _surcharge(
+    taxable_income: Decimal, tax_after_rebate: Decimal, r: RegimeRules, slabs: list[Slab]
+) -> tuple[Decimal, str]:
     """Returns (surcharge, note). Picks the highest applicable band, applies the
     new-regime cap, then applies marginal relief at the threshold."""
     if tax_after_rebate <= ZERO:
         return ZERO, ""
 
-    rate = ZERO
-    crossed = ZERO
+    def capped(rate: Decimal) -> Decimal:
+        return rate if r.surcharge_max_rate is None else min(rate, r.surcharge_max_rate)
+
+    rate = lower_rate = crossed = ZERO
     for band in r.surcharge_bands:
         if taxable_income > band.income_above:
-            rate = band.rate_percent
-            crossed = band.income_above
+            lower_rate, rate, crossed = rate, capped(band.rate_percent), band.income_above
     if rate == ZERO:
         return ZERO, ""
 
-    if r.surcharge_max_rate is not None and rate > r.surcharge_max_rate:
-        rate = r.surcharge_max_rate
-
     surcharge = _rupees(tax_after_rebate * rate / ONE_HUNDRED)
-
-    # Marginal relief: total (tax + surcharge) cannot exceed the tax at the
-    # threshold PLUS the income earned above the threshold.
     note = f"{rate}% surcharge (income above ₹{crossed:,})"
-    income_above_threshold = taxable_income - crossed
-    excess = (tax_after_rebate + surcharge) - tax_after_rebate  # = surcharge
-    if excess > income_above_threshold:
-        relieved = max(ZERO, income_above_threshold)
-        note += f"; marginal relief applied (capped at ₹{_rupees(relieved):,})"
-        surcharge = _rupees(relieved)
+
+    # Marginal relief: tax + surcharge cannot exceed what was payable AT the
+    # threshold (slab tax plus the lower band's surcharge) plus the income above it.
+    tax_at_threshold = sum((row.tax for row in _slab_tax(crossed, slabs)), ZERO)
+    payable_at_threshold = tax_at_threshold + _rupees(tax_at_threshold * lower_rate / ONE_HUNDRED)
+    ceiling = payable_at_threshold + (taxable_income - crossed)
+    if tax_after_rebate + surcharge > ceiling:
+        surcharge = max(ZERO, ceiling - tax_after_rebate)
+        note += f"; marginal relief applied (surcharge reduced to ₹{surcharge:,})"
 
     return surcharge, note
 
@@ -309,7 +310,7 @@ def _finalize(
     rebate = _rebate_87a(taxable_income, tax_before_rebate, r)
     tax_after_rebate = max(ZERO, tax_before_rebate - rebate)
 
-    surcharge, surcharge_note = _surcharge(taxable_income, tax_after_rebate, r)
+    surcharge, surcharge_note = _surcharge(taxable_income, tax_after_rebate, r, slabs)
 
     cess = _rupees((tax_after_rebate + surcharge) * r.cess_percent / ONE_HUNDRED)
     total_tax = _round_tax_288b(tax_after_rebate + surcharge + cess)
