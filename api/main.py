@@ -33,6 +33,7 @@ from engine import (
 
 from . import db
 from .chat import router as chat_router
+from .security import require_password
 from .uploads import read_form16
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -57,6 +58,7 @@ app = FastAPI(
 )
 
 
+app.middleware("http")(require_password)   # no-op unless APP_PASSWORD is set
 app.include_router(chat_router)
 
 

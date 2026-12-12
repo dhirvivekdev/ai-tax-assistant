@@ -17,7 +17,7 @@ import json
 import threading
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from assistant.conversation import (
@@ -31,6 +31,7 @@ from assistant.conversation import (
 from engine import TaxProfile
 
 from . import db
+from .security import limit_messages
 from .uploads import read_form16
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -64,12 +65,12 @@ def start_chat() -> dict:
     return {"session_id": session_id}
 
 
-@router.post("/{session_id}/messages")
+@router.post("/{session_id}/messages", dependencies=[Depends(limit_messages)])
 def send_message(session_id: str, body: ChatMessage) -> dict:
     return _turn(session_id, {"role": "user", "content": body.message})
 
 
-@router.post("/{session_id}/form16")
+@router.post("/{session_id}/form16", dependencies=[Depends(limit_messages)])
 async def upload_form16(session_id: str, file: UploadFile) -> dict:
     _require_session(session_id)
     parsed = await read_form16(file)

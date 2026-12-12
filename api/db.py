@@ -11,6 +11,7 @@ layer stores and retrieves; it contains NO tax logic.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -18,7 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-DB_PATH = Path(__file__).resolve().parent.parent / "tax_assistant.db"
+# TAX_DB_PATH lets a host put the file on a persistent disk; locally it sits in the repo.
+DB_PATH = Path(os.environ.get("TAX_DB_PATH") or Path(__file__).resolve().parent.parent / "tax_assistant.db")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (

@@ -11,7 +11,7 @@ The web chat endpoints, driven by a fake model (no network). What matters:
 import pytest
 from fastapi.testclient import TestClient
 
-from api import chat, db
+from api import chat, db, security
 from api.main import app
 from assistant.tools import run_tool
 from tests.test_conversation import FakeClient, _assistant_msg, _tool_call
@@ -24,6 +24,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(chat, "_conversations", {})
     monkeypatch.setattr(chat, "_seen", {})
+    monkeypatch.setattr(security, "limiter", security.MessageLimiter(1000, 1000))
     with TestClient(app) as c:
         yield c
 
