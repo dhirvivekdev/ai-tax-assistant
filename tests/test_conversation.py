@@ -79,7 +79,7 @@ def test_tool_call_is_dispatched_to_the_real_engine():
     assert engine_output["new_regime"]["total_tax"] == "0"
 
     # Loop terminated on a plain assistant message.
-    assert messages[-1].content == "Under the new regime you owe nothing."
+    assert messages[-1]["content"] == "Under the new regime you owe nothing."
 
 
 def test_bad_tool_arguments_surface_as_error_not_crash():
@@ -106,7 +106,7 @@ def test_no_tool_use_returns_immediately():
 
     messages = run_turn([{"role": "user", "content": "hi"}], client=client)
     assert len(client.calls) == 1
-    assert messages[-1].content == "Hello!"
+    assert messages[-1]["content"] == "Hello!"
 
 
 def test_multiple_tool_calls_in_one_turn_all_dispatched():
@@ -274,3 +274,80 @@ def test_other_errors_are_not_retried():
 
     with pytest.raises(RuntimeError):
         run_turn(new_conversation() + [{"role": "user", "content": "hi"}], client=Down, model="m")
+
+
+# Groq's free tier has a per-day token allowance PER MODEL. When the main model's runs
+# out, the turn continues on a fallback model instead of failing.
+
+class _DailyLimit(Exception):
+    status_code = 429
+
+    def __init__(self):
+        super().__init__("Error code: 429 - Rate limit reached for model `big` on tokens per day "
+                         "(TPD): Limit 200000, Used 198045, Requested 3027. Please try again in 7m43.104s.")
+
+
+class _ModelAware(FakeClient):
+    """Refuses `exhausted` models with a daily-limit error; answers the rest."""
+
+    def __init__(self, exhausted, responses):
+        super().__init__(responses)
+        create = self.chat.completions.create
+
+        def by_model(**kwargs):
+            if kwargs["model"] in exhausted:
+                self.chat.completions.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+                raise _DailyLimit()
+            return create(**kwargs)
+        self.chat.completions.create = by_model
+
+
+def test_daily_limit_switches_to_the_fallback_model():
+    from assistant.conversation import message_text, new_conversation
+
+    client = _ModelAware({"big"}, [_assistant_msg(content="Hello from small.")])
+    out = run_turn(new_conversation() + [{"role": "user", "content": "hi"}],
+                   client=client, model="big", fallback_models=["small"])
+
+    assert message_text(out[-1]) == "Hello from small."
+    assert [c["model"] for c in client.calls] == ["big", "small"]
+
+
+def test_daily_limit_without_fallback_still_fails():
+    import pytest
+    from assistant.conversation import new_conversation
+
+    client = _ModelAware({"big", "small"}, [])
+    with pytest.raises(_DailyLimit):
+        run_turn(new_conversation() + [{"role": "user", "content": "hi"}],
+                 client=client, model="big", fallback_models=["small"])
+
+
+def test_fallback_models_come_from_the_environment(monkeypatch):
+    from assistant.conversation import fallback_models_from_env
+
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "a, b ,")
+    assert fallback_models_from_env() == ["a", "b"]
+    monkeypatch.delenv("LLM_FALLBACK_MODEL")
+    assert fallback_models_from_env() == []
+
+
+def test_history_drops_the_models_hidden_reasoning():
+    # gpt-oss replies carry a `reasoning` field; sending it back on every request in a
+    # turn pushed one request past Groq's 8,000 tokens a minute.
+    from assistant.conversation import new_conversation
+
+    thinking = _assistant_msg(tool_calls=[_tool_call("c1", "compare_regimes",
+                                                     {"profile": {"salary": {"basic_salary": 1200000}}})])
+    thinking.reasoning = "long hidden chain of thought " * 200
+    answer = _assistant_msg(content="Done.")
+    answer.reasoning = "more hidden thoughts"
+    client = FakeClient([thinking, answer])
+
+    out = run_turn(new_conversation() + [{"role": "user", "content": "hi"}], client=client, model="m")
+
+    sent_back = client.calls[1]["messages"]
+    assert not any("reasoning" in (m if isinstance(m, dict) else vars(m)) for m in sent_back)
+    call = next(m for m in sent_back if m.get("tool_calls"))
+    assert call["tool_calls"][0]["function"]["name"] == "compare_regimes"
+    assert out[-1] == {"role": "assistant", "content": "Done."}

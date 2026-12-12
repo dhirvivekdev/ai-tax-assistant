@@ -83,6 +83,10 @@ HARD RULES — never break these:
   and salary not split out as basic or HRA goes in other_allowances. Only ask for a
   breakdown (such as basic salary) when it changes the result, and then ask only for
   that one figure.
+- Put EVERY amount the user has given into the profile on every call: rent, each
+  investment (ELSS, PPF, PF, LIC go in section_80c), insurance, interest. The salary
+  parts must add up to the total salary the user stated; any part that is not basic or
+  HRA (PF, special allowance, bonus) goes in other_allowances.
 - When you report figures, use exactly what the tool returned. Do not round, adjust,
   or "correct" them.
 - Every recommendation must name the rule behind it: tool results carry `citations` and
@@ -124,6 +128,37 @@ _REJECTED_PREFIX = TOOL_CALL_REJECTED.split("{error}")[0]
 MAX_REJECTED_TOOL_CALLS = 2
 
 
+def _for_history(message: Any) -> dict[str, Any]:
+    """The parts of a model reply the conversation needs: its text and tool calls.
+
+    Reasoning models (gpt-oss on Groq) also return their hidden `reasoning` text. Echoing
+    the whole reply object sent that back on every later request in the turn, which
+    pushed a single request past the free tier's 8,000 tokens a minute.
+    """
+    out: dict[str, Any] = {"role": "assistant", "content": message_text(message) or None}
+    calls = getattr(message, "tool_calls", None) if not isinstance(message, dict) else message.get("tool_calls")
+    if calls:
+        out["tool_calls"] = [
+            {"id": c.id, "type": "function",
+             "function": {"name": c.function.name, "arguments": c.function.arguments}}
+            for c in calls
+        ]
+    return out
+
+
+def fallback_models_from_env() -> list[str]:
+    """LLM_FALLBACK_MODEL: comma-separated models to use once the main one is out of
+    its daily allowance."""
+    raw = os.environ.get("LLM_FALLBACK_MODEL", "")
+    return [m.strip() for m in raw.split(",") if m.strip()]
+
+
+def is_daily_limit(exc: Exception) -> bool:
+    """A 429 for the per-day token or request allowance (not the per-minute one, which
+    the SDK already waits out)."""
+    return getattr(exc, "status_code", None) == 429 and "per day" in str(exc).lower()
+
+
 def _is_rejected_tool_call(exc: Exception) -> bool:
     """A 400 from the host about the model's own tool call (bad JSON or schema)."""
     return getattr(exc, "status_code", None) == 400 and "tool call" in str(exc).lower()
@@ -159,6 +194,7 @@ def run_turn(
     client: Any | None = None,
     model: str | None = None,
     on_tool: ToolHook | None = None,
+    fallback_models: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Advance the conversation by one user turn, resolving any tool calls the model
     makes against the real engine, and return the updated message list.
@@ -175,6 +211,9 @@ def run_turn(
     client = client or _client()
     if model is None:
         model = _config()[2]
+        if fallback_models is None:
+            fallback_models = fallback_models_from_env()
+    spare_models = list(fallback_models or [])
 
     turn_results: list[tuple[str, dict[str, Any]]] = []
     first_bad: int | None = None   # index of the first rejected assistant message
@@ -193,6 +232,10 @@ def run_turn(
             # Hosts such as Groq check the model's tool call themselves and answer a
             # malformed one with a 400, so it never reaches run_tool's error handling.
             # Tell the model what was wrong and let it try again, a limited number of times.
+            if is_daily_limit(exc) and spare_models:
+                # Groq's daily token allowance is per model: another model still has its own.
+                model = spare_models.pop(0)
+                continue
             if not _is_rejected_tool_call(exc) or rejected_calls >= MAX_REJECTED_TOOL_CALLS:
                 raise
             rejected_calls += 1
@@ -201,7 +244,7 @@ def run_turn(
         while message_text(messages[-1]).startswith(_REJECTED_PREFIX):
             messages.pop()   # the retry notes did their job; keep them out of the history
         message = response.choices[0].message
-        messages.append(message)   # echo the assistant turn (incl. any tool_calls)
+        messages.append(_for_history(message))   # echo the assistant turn (incl. any tool_calls)
 
         tool_calls = getattr(message, "tool_calls", None)
         if not tool_calls:
