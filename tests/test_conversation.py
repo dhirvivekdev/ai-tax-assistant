@@ -123,3 +123,31 @@ def test_multiple_tool_calls_in_one_turn_all_dispatched():
     messages = run_turn([{"role": "user", "content": "do both"}], client=client)
     tool_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "tool"]
     assert {m["tool_call_id"] for m in tool_msgs} == {"c1", "c2"}
+
+
+def test_load_env_file_reads_values_but_shell_wins(tmp_path, monkeypatch):
+    from assistant.conversation import load_env_file
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "# comment\n\nLLM_BASE_URL=https://api.groq.com/openai/v1\n"
+        'LLM_MODEL="from-file"\n# LLM_API_KEY=commented-out\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_MODEL", "from-shell")
+
+    load_env_file(str(env))
+
+    import os
+    assert os.environ["LLM_BASE_URL"] == "https://api.groq.com/openai/v1"
+    assert os.environ["LLM_MODEL"] == "from-shell"   # shell overrides the file
+    assert "LLM_API_KEY" not in os.environ           # commented lines are ignored
+    monkeypatch.delenv("LLM_BASE_URL")
+
+
+def test_load_env_file_missing_is_a_no_op(tmp_path):
+    from assistant.conversation import load_env_file
+
+    load_env_file(str(tmp_path / "nope.env"))   # must not raise

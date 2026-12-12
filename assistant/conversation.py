@@ -40,6 +40,26 @@ DEFAULT_BASE_URL = "http://localhost:11434/v1"   # Ollama's OpenAI-compatible en
 DEFAULT_MODEL = "llama3.1"
 
 
+def load_env_file(path: str = ".env") -> None:
+    """Copy KEY=VALUE lines from a .env file into os.environ.
+
+    Variables already set in the shell win, so a one-off `$env:LLM_MODEL=...` still
+    overrides the file. Kept to the standard library on purpose: the format we need
+    (comments, blank lines, optional quotes) is a dozen lines, not a dependency.
+    """
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key, value = key.strip(), value.strip().strip("'\"")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
 def _config() -> tuple[str, str, str]:
     base_url = os.environ.get("LLM_BASE_URL", DEFAULT_BASE_URL)
     api_key = os.environ.get("LLM_API_KEY", "ollama")   # placeholder; Ollama ignores it
@@ -203,6 +223,7 @@ def chat_repl(session_id: str | None = None) -> None:
     from engine import TaxProfile
 
     db.init_db()
+    load_env_file()
     base_url, _, model = _config()
     messages = new_conversation()
     if session_id and db.get_session(session_id):
