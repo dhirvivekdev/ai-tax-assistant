@@ -16,6 +16,7 @@ dependencies = [
 api = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
+    "python-multipart>=0.0.9",   # file upload (Form 16)
 ]
 assistant = [
     # OpenAI-compatible client — talks to a local Llama via Ollama, to Groq's free
@@ -28,6 +29,7 @@ parsing = [
 ]
 dev = [
     "pytest>=8.0",
+    "httpx>=0.27",               # FastAPI TestClient
 ]
 
 [project.scripts]

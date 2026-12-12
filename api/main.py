@@ -13,9 +13,12 @@ Then open http://127.0.0.1:8000/docs for the interactive API.
 
 from __future__ import annotations
 
+import tempfile
 from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 
 from engine import (
     Regime,
@@ -23,6 +26,8 @@ from engine import (
     TaxProfile,
     calculate_tax,
     compare_regimes,
+    filing_requirements,
+    prepare_return,
     suggest_deductions,
 )
 
@@ -104,3 +109,75 @@ def compare_in_session(session_id: str) -> dict:
     result = compare_regimes(profile)
     db.save_result(session_id, result.model_dump())
     return result.model_dump()
+
+
+# ------------------------------ filing + return ------------------------------ #
+
+@app.post("/filing-requirements")
+def filing(profile: TaxProfile, regime: Regime = Regime.NEW) -> dict:
+    """Must the user file, which ITR form, by when, and what will a late return cost.
+    `as_of` is today's date, supplied here so the engine itself stays clock-free."""
+    return filing_requirements(profile, regime, date.today()).model_dump(mode="json")
+
+
+@app.post("/return-draft")
+def return_draft(profile: TaxProfile, regime: Regime = Regime.NEW) -> dict:
+    """Structured ITR-shaped draft with refund / payable. A worksheet, not a filing."""
+    return prepare_return(profile, regime, date.today()).model_dump(mode="json")
+
+
+@app.post("/sessions/{session_id}/return-draft")
+def return_draft_for_session(session_id: str, regime: Regime | None = None) -> dict:
+    """Build the draft from the session's stored profile. With no `regime`, use the
+    cheaper one from the comparison (but the old regime only if it is still open)."""
+    session = db.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    profile = TaxProfile.model_validate(session["profile"])
+    today = date.today()
+    if regime is None:
+        comparison = compare_regimes(profile)
+        regime = comparison.recommended
+        if regime is Regime.OLD and not filing_requirements(profile, Regime.OLD, today).old_regime_available:
+            regime = Regime.NEW
+    draft = prepare_return(profile, regime, today).model_dump(mode="json")
+    db.save_result(session_id, draft)
+    return draft
+
+
+# ------------------------------ document prefill ----------------------------- #
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+@app.post("/sessions/{session_id}/documents/form16")
+async def upload_form16(session_id: str, file: UploadFile) -> dict:
+    """Parse a Form 16 / salary-slip PDF into a DRAFT profile.
+
+    Nothing is saved yet: the parser is heuristic, so the client shows `detected` to the
+    user and then PUTs the confirmed profile to /sessions/{id}/profile."""
+    if db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File too large (10 MB limit)")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=415, detail="Only PDF files are supported")
+
+    from parsing.form16 import ALWAYS_ASK, describe_prefill, prefill_profile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "upload.pdf"      # our own name; never trust the client's filename
+        path.write_bytes(data)
+        try:
+            profile, found = prefill_profile(path)
+        except Exception as exc:             # corrupt / encrypted PDF
+            raise HTTPException(status_code=422, detail=f"Could not read the PDF: {exc}") from exc
+
+    return {
+        "needs_confirmation": True,
+        "detected": {k: str(v) for k, v in found.items()},
+        "summary": describe_prefill(found),
+        "draft_profile": profile.model_dump(mode="json"),
+        "still_need_to_ask": ALWAYS_ASK,
+    }
