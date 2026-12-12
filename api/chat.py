@@ -14,6 +14,8 @@ a restart a session resumes from its saved details, like `python -m assistant.co
 from __future__ import annotations
 
 import json
+import math
+import re
 import threading
 from typing import Any
 
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field
 from assistant.conversation import (
     _client,
     _config,
+    is_daily_limit,
     document_message,
     message_text,
     new_conversation,
@@ -145,9 +148,28 @@ def _turn(session_id: str, user_message: dict[str, str]) -> dict:
 def _explain(exc: Exception) -> str:
     """A message the chat page can show as is."""
     status = getattr(exc, "status_code", None)
+    wait = _retry_after(str(exc))
+    if status == 429 and is_daily_limit(exc):
+        return ("The AI has used up today's free allowance"
+                + (f"; it frees up again in about {wait}" if wait else "")
+                + ". The Your details form still works: it uses the tax engine, not the AI.")
     if status in (413, 429):
-        return ("The AI provider's free-tier rate limit was reached. Wait about a minute, "
-                "then send your message again.")
+        return ("The AI provider's per-minute limit was reached. Try again in "
+                + (f"about {wait}" if wait else "a minute") + ".")
     if status == 401:
         return "The AI provider rejected the API key. Check LLM_API_KEY in .env and restart the server."
     return f"The language model call failed: {exc}"
+
+
+def _retry_after(text: str) -> str:
+    """Turn Groq's "try again in 7m43.104s" into "8 minutes"."""
+    m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", text)
+    if not m or not any(m.groups()):
+        return ""
+    seconds = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
+    if seconds < 90:
+        return f"{max(1, round(seconds))} seconds"
+    minutes = math.ceil(seconds / 60)
+    if minutes < 90:
+        return f"{minutes} minutes"
+    return f"{round(minutes / 60)} hours"

@@ -134,7 +134,7 @@ def test_rate_limit_gets_a_readable_message(client, monkeypatch):
     sid = client.post("/chat/sessions").json()["session_id"]
     r = client.post(f"/chat/{sid}/messages", json={"message": "hi"})
     assert r.status_code == 502
-    assert "rate limit" in r.json()["detail"]
+    assert "per-minute limit" in r.json()["detail"]
 
 
 def test_null_arguments_are_saved_as_defaults(client, monkeypatch):
@@ -172,3 +172,21 @@ def test_form_edits_reach_the_model_once(client, monkeypatch):
     assert notes(fake.calls[0]) == []                       # nothing edited yet
     assert len(notes(fake.calls[2])) == 1 and "1500000" in notes(fake.calls[2])[0]
     assert len(notes(fake.calls[3])) == 1                    # told once, not again
+
+
+def test_error_messages_say_which_limit_and_how_long():
+    from api.chat import _explain, _retry_after
+
+    class E(Exception):
+        def __init__(self, status, text):
+            super().__init__(text)
+            self.status_code = status
+
+    daily = _explain(E(429, "Rate limit reached on tokens per day (TPD). Please try again in 7m43.104s."))
+    assert "today's free allowance" in daily and "8 minutes" in daily and "Your details" in daily
+
+    minute = _explain(E(429, "Rate limit reached on tokens per minute (TPM). Please try again in 1.6875s."))
+    assert "per-minute" in minute and "2 seconds" in minute
+
+    assert _retry_after("try again in 2h5m3s") == "2 hours"
+    assert _retry_after("no hint here") == ""
