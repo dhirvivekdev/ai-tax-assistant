@@ -93,6 +93,12 @@ page). Check it has taken effect (can take from minutes to a few hours):
 Resolve-DnsName taxesmadeeasy.in -Type A        # should show the server's IP
 ```
 
+**Domain not ready yet?** A new `.in` registration can take days. Meanwhile use the free
+[sslip.io](https://sslip.io) name that already points at the server: write the IP with
+dashes, e.g. `DOMAIN=168-144-124-176.sslip.io` in step 6. Caddy gets a real certificate
+for it, so the whole production setup can be tested over HTTPS. When the domain works,
+change `DOMAIN` and run `docker compose up -d` again.
+
 ## 6. Settings (server, as deploy)
 
 ```bash
