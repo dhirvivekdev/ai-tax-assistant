@@ -39,6 +39,8 @@ def test_home_page_is_served(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "Tax engine results" in r.text
+    # Browsers must re-check the page, or an old copy keeps calling the API the old way.
+    assert r.headers["cache-control"] == "no-cache"
 
 
 def test_reply_carries_the_engine_result(client, monkeypatch):

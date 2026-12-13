@@ -66,8 +66,12 @@ app.include_router(chat_router)
 
 @app.get("/", include_in_schema=False)
 def home() -> FileResponse:
-    """The chat page. Plain HTML + JS, no build step."""
-    return FileResponse(STATIC_DIR / "index.html")
+    """The chat page. Plain HTML + JS, no build step.
+
+    no-cache makes the browser check for a newer page on every visit (a cheap "not
+    modified" reply when nothing changed), so after a deploy nobody keeps running old
+    JavaScript against the new API."""
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/health")
