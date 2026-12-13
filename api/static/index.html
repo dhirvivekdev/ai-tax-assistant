@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>AI Tax Assistant · AY 2026-27</title>
 <style>
   :root {
@@ -145,20 +145,47 @@
   .status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
   ul.plain { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
 
+  /* ---------- phone tabs (hidden on wide screens) ---------- */
+  #tabs { display: none; }
+  .to-panel { display: none; }
+
+  /* Phones and narrow windows: chat and results become two full-screen tabs, so there is
+     one scrolling area at a time and the message box stays at the bottom. */
   @media (max-width: 960px) {
-    body { overflow-x: hidden; }
-    main { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
-    header { padding: 10px 14px; gap: 10px; }
+    body { height: 100vh; height: 100dvh; overflow: hidden; }   /* dvh: excludes the browser's own bars */
+    header { padding: 8px 12px; gap: 10px; }
     .brand p, .pill { display: none; }
-    .disclaimer { padding: 6px 14px; }
-    #log { padding: 18px 14px 8px; }
-    #composer { padding: 10px 14px 16px; }
+    .ghost { padding: 6px 10px; }
+    .disclaimer { padding: 5px 12px; font-size: 11px; line-height: 1.35; }
+
+    #tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); }
+    #tabs button { flex: 1; border: none; background: none; padding: 10px 8px 8px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
+    #tabs button.on { color: var(--accent-ink); border-bottom-color: var(--accent); }
+    .badge { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+    main { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+    main[data-view="panel"] #chat, main:not([data-view="panel"]) #panel { display: none; }
+
+    #log { padding: 14px 12px 8px; gap: 12px; }
+    .row.bot .avatar { display: none; }               /* give the text the full width */
+    .bubble { max-width: 100%; min-width: 0; font-size: 15px; }
+    .row.user .bubble { max-width: 88%; }
     .starters { margin-left: 0; }
-    .bubble { max-width: 100%; min-width: 0; }
-    #panel { padding: 18px 14px; }
-    .hero { font-size: 40px; }
-    #chat { min-height: 70vh; }
-    #panel { border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+    .to-panel { display: inline-block; margin-top: 8px; background: var(--accent-soft); color: var(--accent-ink); border: none; border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+    #composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+    .composer-box { padding: 6px; border-radius: 14px; }
+    .icon-btn { padding: 0 10px; }
+    .hint-line { display: none; }
+    /* iOS zooms into any text box under 16px when it is tapped */
+    #input, .money input, select { font-size: 16px; }
+    #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    #panel { border-left: none; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
+    .card { padding: 14px; }
+    .hero { font-size: 36px; }
+    .bar-row { grid-template-columns: 82px 1fr auto; gap: 8px; }
+    .bar-val { min-width: 0; }
     .grid { grid-template-columns: 1fr; }
   }
 </style>
@@ -175,6 +202,10 @@
   <button class="ghost" id="newChat" type="button">New chat</button>
 </header>
 <div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored.</div>
+<nav id="tabs" aria-label="Views">
+  <button type="button" data-view="chat" class="on" aria-pressed="true">Chat</button>
+  <button type="button" data-view="panel" aria-pressed="false">Your tax <span class="badge" id="badge" hidden></span></button>
+</nav>
 
 <main>
   <section id="chat" aria-label="Chat">
@@ -271,6 +302,26 @@ function md(text) {
   return out.join("");
 }
 
+/* ---------------- phone tabs ---------------- */
+// Matches the CSS breakpoint: below it, chat and results are two tabs instead of two columns.
+const narrow = matchMedia("(max-width: 960px)");
+// On a touch screen, focusing the message box opens the keyboard over half the page,
+// so only do it when the user taps the box themselves.
+const touch = matchMedia("(pointer: coarse)");
+const focusInput = () => { if (!touch.matches) input.focus(); };
+if (narrow.matches) input.placeholder = "Your income, rent…";
+function showView(view) {
+  $("main").dataset.view = view;
+  for (const b of document.querySelectorAll("#tabs button")) {
+    const on = b.dataset.view === view;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+  }
+  if (view === "panel") { $("#badge").hidden = true; $("#panel").scrollTop = 0; }
+  else scrollDown();
+}
+// New figures arrived while the user is reading the chat: put a dot on the results tab.
+function flagResults() { if (narrow.matches && $("main").dataset.view === "panel") return; $("#badge").hidden = !narrow.matches; }
+
 /* ---------------- chat log ---------------- */
 function scrollDown() { log.scrollTop = log.scrollHeight; }
 function addUser(text) {
@@ -311,7 +362,7 @@ function showTyping() {
   return () => { clearTimeout(timer); row.remove(); };
 }
 function greet() {
-  addBot(md("Hi! Tell me about your income and I'll compare the **old and new tax regimes**, point out deductions you may be missing, and explain what you need to file.\n\nYou can also upload your Form 16, or fill in **Your details** on the right."));
+  addBot(md("Hi! Tell me about your income and I'll compare the **old and new tax regimes**, point out deductions you may be missing, and explain what you need to file.\n\nYou can also upload your Form 16, or fill in **Your details** " + (narrow.matches ? "under the **Your tax** tab." : "on the right.")));
   const s = document.createElement("div");
   s.className = "starters";
   for (const q of [
@@ -365,19 +416,20 @@ async function runTurn(makeRequest) {
     stopTyping();
     const tools = (data.results || []).filter((r) => !r.result?.error);
     let html = md(data.reply || "(no reply)");
-    if (tools.length) html += `<div class="via">Figures from the tax engine: ${[...new Set(tools.map((t) => t.tool.replace(/_/g, " ")))].join(", ")}</div>`;
+    if (tools.length) html += `<div class="via">Figures from the tax engine: ${[...new Set(tools.map((t) => t.tool.replace(/_/g, " ")))].join(", ")}</div>`
+      + `<button type="button" class="to-panel">See the breakdown →</button>`;
     addBot(html);
     for (const r of tools) {
       state[r.tool] = r.result;
       if (r.profile) state.profile = r.profile;
     }
-    if (tools.length) { renderPanel(); fillForm(state.profile); }
+    if (tools.length) { renderPanel(); fillForm(state.profile); flagResults(); }
   } catch (e) {
     stopTyping();
     addError(e.message, () => runTurn(makeRequest));
   } finally {
     setBusy(false);
-    input.focus();
+    focusInput();
   }
 }
 function send(text) {
@@ -632,15 +684,17 @@ $("#newChat").onclick = () => {
   sessionId = null; breakdownTab = null;
   for (const k of Object.keys(state)) delete state[k];
   log.innerHTML = ""; buildForm(); $("#detailsLine").textContent = "";
-  renderPanel(); greet(); input.focus();
+  renderPanel(); greet(); showView("chat"); $("#badge").hidden = true; focusInput();
 };
+for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showView(b.dataset.view);
+log.addEventListener("click", (e) => { if (e.target.closest(".to-panel")) showView("panel"); });
 
 api("/chat/info").then((i) => { $("#model").textContent = i.model; $("#modelDot").classList.add("ok"); })
   .catch(() => { $("#model").textContent = "AI unavailable"; $("#modelDot").classList.add("bad"); });
 buildForm();
 renderPanel();
 greet();
-input.focus();
+focusInput();
 
 // Preview hook for screenshots and demos: /?demo fills the form and calculates.
 if (new URLSearchParams(location.search).has("demo")) {
