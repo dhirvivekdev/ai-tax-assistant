@@ -121,20 +121,42 @@ jobs:
     concurrency:
       group: production                 # never two deploys at once; newest wins
       cancel-in-progress: false
+    env:
+      HOST: ${{ secrets.DEPLOY_HOST }}
+    # Separate steps, so a failure says which part is wrong. Fingerprints are printed
+    # (they are not secret) to compare with the ones on your PC and the server.
     steps:
-      - name: Release on the server
-        env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      - name: Check the deploy secrets exist
+        id: secrets
         run: |
           if [ -z "$HOST" ]; then
             echo "::warning::DEPLOY_HOST is not set, so nothing was deployed. See deploy/DEPLOY.md."
-            exit 0
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Load the deploy key (DEPLOY_SSH_KEY)
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # The server ignores the command text except as the commit to release.
+          # Pasting on Windows can add carriage returns, which make the key unreadable.
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -l -f ~/.ssh/deploy_key
+      - name: Load the server's identity (DEPLOY_KNOWN_HOSTS)
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          ssh-keygen -l -f ~/.ssh/known_hosts
+          ssh-keygen -F "$HOST" -f ~/.ssh/known_hosts > /dev/null \
+            || { echo "::error::DEPLOY_KNOWN_HOSTS has no entry for DEPLOY_HOST"; exit 1; }
+      - name: Release on the server
+        if: steps.secrets.outputs.ready == 'true'
+        # The server ignores the command text except as the commit to release.
+        run: |
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "deploy@$HOST" "$GITHUB_SHA"
