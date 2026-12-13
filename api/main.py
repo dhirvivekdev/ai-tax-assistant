@@ -15,10 +15,12 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import date
+from typing import Any
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic_core import to_jsonable_python
 
 from engine import (
     Regime,
@@ -73,24 +75,47 @@ def health() -> dict:
     return {"status": "ok", "assessment_year": "2026-27"}
 
 
+# ------------------------------- audit trail -------------------------------- #
+
+def _audit(kind: str, profile: TaxProfile, result: Any, *, session_id: str | None,
+           regime: Regime | None = None) -> None:
+    """Save one engine computation to the calculations table (see api/tables.py).
+    With a session id the call came from the page's details form, else straight to the API."""
+    db.record_calculation(
+        kind,
+        profile.model_dump(mode="json"),
+        to_jsonable_python(result),
+        source="form" if session_id else "api",
+        session_id=session_id,
+        regime=regime.value if regime else None,
+    )
+
+
 # ----------------------------- stateless compute ---------------------------- #
+# `session_id` is optional on these: it only links the audit record to a session.
 
 @app.post("/calculate", response_model=TaxBreakdown)
-def calculate(profile: TaxProfile, regime: Regime = Regime.NEW) -> TaxBreakdown:
+def calculate(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> TaxBreakdown:
     """Compute tax for one regime."""
-    return calculate_tax(profile, regime)
+    result = calculate_tax(profile, regime)
+    _audit("calculate_tax", profile, result, session_id=session_id, regime=regime)
+    return result
 
 
 @app.post("/compare")
-def compare(profile: TaxProfile) -> dict:
+def compare(profile: TaxProfile, session_id: str | None = None) -> dict:
     """Run both regimes and recommend the cheaper one."""
-    return compare_regimes(profile).model_dump()
+    result = compare_regimes(profile)
+    _audit("compare_regimes", profile, result, session_id=session_id)
+    return result.model_dump()
 
 
 @app.post("/suggest-deductions")
-def suggest(profile: TaxProfile) -> dict:
+def suggest(profile: TaxProfile, session_id: str | None = None) -> dict:
     """Flag unused old-regime Chapter VI-A headroom (hints, not advice)."""
-    return {"suggestions": [s.__dict__ for s in suggest_deductions(profile)]}
+    result = {"suggestions": [s.__dict__ for s in suggest_deductions(profile)]}
+    _audit("suggest_deductions", profile, result, session_id=session_id)
+    return result
 
 
 # ------------------------------- session state ------------------------------ #
@@ -125,22 +150,36 @@ def compare_in_session(session_id: str) -> dict:
     profile = TaxProfile.model_validate(session["profile"])
     result = compare_regimes(profile)
     db.save_result(session_id, result.model_dump())
+    _audit("compare_regimes", profile, result, session_id=session_id)
     return result.model_dump()
+
+
+@app.get("/sessions/{session_id}/calculations")
+def session_calculations(session_id: str) -> dict:
+    """This session's audit trail: every computation, with its inputs, outputs and the
+    rules version that produced it. Read-only; the app never changes these records."""
+    if db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"session_id": session_id, "calculations": db.calculations_for(session_id)}
 
 
 # ------------------------------ filing + return ------------------------------ #
 
 @app.post("/filing-requirements")
-def filing(profile: TaxProfile, regime: Regime = Regime.NEW) -> dict:
+def filing(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> dict:
     """Must the user file, which ITR form, by when, and what will a late return cost.
     `as_of` is today's date, supplied here so the engine itself stays clock-free."""
-    return filing_requirements(profile, regime, date.today()).model_dump(mode="json")
+    result = filing_requirements(profile, regime, date.today()).model_dump(mode="json")
+    _audit("check_filing_requirements", profile, result, session_id=session_id, regime=regime)
+    return result
 
 
 @app.post("/return-draft")
-def return_draft(profile: TaxProfile, regime: Regime = Regime.NEW) -> dict:
+def return_draft(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> dict:
     """Structured ITR-shaped draft with refund / payable. A worksheet, not a filing."""
-    return prepare_return(profile, regime, date.today()).model_dump(mode="json")
+    result = prepare_return(profile, regime, date.today()).model_dump(mode="json")
+    _audit("prepare_return", profile, result, session_id=session_id, regime=regime)
+    return result
 
 
 @app.post("/sessions/{session_id}/return-draft")
@@ -159,6 +198,7 @@ def return_draft_for_session(session_id: str, regime: Regime | None = None) -> d
             regime = Regime.NEW
     draft = prepare_return(profile, regime, today).model_dump(mode="json")
     db.save_result(session_id, draft)
+    _audit("prepare_return", profile, draft, session_id=session_id, regime=regime)
     return draft
 
 

@@ -122,6 +122,8 @@ def _turn(session_id: str, user_message: dict[str, str]) -> dict:
             entry["profile"] = profile          # what the engine was given, for the page
             db.save_profile(session_id, profile)
             db.save_result(session_id, result)
+            db.record_calculation(name, profile, result, source="chat", session_id=session_id,
+                                  regime=arguments.get("regime"))
         results.append(entry)
 
     with lock:   # one turn at a time per chat, or the history interleaves

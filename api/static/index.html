@@ -483,11 +483,12 @@ async function calculateFromForm() {
   try {
     const id = await ensureSession();
     await api(`/sessions/${id}/profile`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
-    const [cmp, sug] = await Promise.all([postJSON("/compare", profile), postJSON("/suggest-deductions", profile)]);
+    const link = `?session_id=${id}`;   // links these engine runs to the session's audit trail
+    const [cmp, sug] = await Promise.all([postJSON("/compare" + link, profile), postJSON("/suggest-deductions" + link, profile)]);
     state.compare_regimes = cmp; state.suggest_deductions = sug; state.profile = profile;
     delete state.calculate_tax;
     // Refresh filing / return cards only if they were already showing.
-    const q = (r) => `?regime=${r}`;
+    const q = (r) => `${link}&regime=${r}`;
     if (state.check_filing_requirements) state.check_filing_requirements = await postJSON("/filing-requirements" + q(cmp.recommended), profile);
     if (state.prepare_return) state.prepare_return = await postJSON("/return-draft" + q(state.prepare_return.regime), profile);
     breakdownTab = cmp.recommended;

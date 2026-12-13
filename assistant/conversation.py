@@ -345,8 +345,11 @@ def chat_repl(session_id: str | None = None) -> None:
 
     def persist(name: str, arguments: dict[str, Any], result: dict[str, Any]) -> None:
         if "profile" in arguments:
-            db.save_profile(session_id, TaxProfile.model_validate(arguments["profile"]).model_dump())
+            profile = TaxProfile.model_validate(arguments["profile"]).model_dump(mode="json")
+            db.save_profile(session_id, profile)
             db.save_result(session_id, result)
+            db.record_calculation(name, profile, result, source="cli", session_id=session_id,
+                                  regime=arguments.get("regime"))
 
     print("AI Tax Assistant (AY 2026-27). Educational only — not tax advice.")
     print(f"Using model '{model}' at {base_url}   |   session {session_id}")

@@ -17,6 +17,13 @@ api = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
     "python-multipart>=0.0.9",   # file upload (Form 16)
+    "sqlalchemy>=2.0",           # talks to SQLite or PostgreSQL through one interface
+    "alembic>=1.13",             # versioned schema migrations (migrations/)
+]
+postgres = [
+    # The PostgreSQL driver. Only needed when DATABASE_URL points at Postgres; without
+    # it the app uses a SQLite file. "binary" ships its own libpq, so nothing to compile.
+    "psycopg[binary]>=3.2",
 ]
 assistant = [
     # OpenAI-compatible client — talks to a local Llama via Ollama, to Groq's free
