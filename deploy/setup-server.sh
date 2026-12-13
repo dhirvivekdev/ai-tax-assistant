@@ -40,6 +40,7 @@ fi
 
 step "1. Updates and automatic security updates"
 export DEBIAN_FRONTEND=noninteractive        # never stop to ask questions
+export NEEDRESTART_MODE=a                     # restart updated services without asking
 apt-get update -q
 apt-get upgrade -yq
 apt-get install -yq ca-certificates curl git ufw fail2ban unattended-upgrades
