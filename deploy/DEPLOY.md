@@ -203,6 +203,40 @@ the server's output. To release or roll back to a specific commit by hand:
 cd ~/app && git fetch && deploy/deploy.sh <40-character commit ID>
 ```
 
+## Google sign-in (optional, once)
+
+Sign-in is off until the server has a Google "OAuth client": an id and secret that
+let it ask Google who a visitor is. Everything below is in the browser except step 5.
+
+1. **Project.** Open https://console.cloud.google.com, sign in, and create a project
+   (top bar → project picker → *New project*), e.g. `taxesmadeeasy`.
+2. **Consent screen.** Menu → *Google Auth Platform* → *Get started*. App name
+   `AI Tax Assistant`, your support email, audience **External**, your contact email.
+   Under *Branding*, set the privacy policy link to `https://<your domain>/privacy`.
+   Leave the logo empty: a logo makes Google review the app first.
+3. **Client.** *Clients* → *Create client* → type **Web application**. Under
+   *Authorized redirect URIs* add, exactly:
+   - `https://<your domain>/auth/callback` (one line per domain you use, e.g. both the
+     sslip.io name and later `taxesmadeeasy.in`)
+   - `http://localhost:8000/auth/callback` to try it on your PC (Google allows plain
+     http only for localhost)
+
+   Create, then **copy the client secret now**: Google shows it only once.
+4. **Who may sign in.** *Audience*: while it says *Testing*, only the emails you add
+   under *Test users* can sign in. Click *Publish app* to let anyone in. With only the
+   `openid` and `email` scopes this app asks for, no Google review is needed.
+5. **Tell the server.** As `deploy`, add to `~/app/.env`:
+   ```
+   GOOGLE_CLIENT_ID=<the client id>
+   GOOGLE_CLIENT_SECRET=<the client secret>
+   PRIVACY_CONTACT=<an email people can write to about their data>
+   ```
+   then `cd ~/app && docker compose up -d --force-recreate app` (the copies only read
+   `.env` when they start).
+
+A "redirect_uri_mismatch" error from Google means the address in step 3 differs from the
+site's address by even one character (http vs https, a trailing slash, www).
+
 ## Everyday commands (server)
 
 | Command | What it does |

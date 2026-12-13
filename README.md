@@ -269,6 +269,27 @@ HTTPS: step by step in [deploy/DEPLOY.md](deploy/DEPLOY.md).
   over a key that can do nothing else, waits for health checks, and rolls back if the
   new version isn't healthy.
 
+## Accounts and privacy
+
+Sign-in is optional: the assistant works without it. With `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` set (how: [deploy/DEPLOY.md](deploy/DEPLOY.md), *Google sign-in*), a
+**Sign in** button appears. [api/accounts.py](api/accounts.py) explains the flow step by step.
+
+- **Sign in with Google** (OpenID Connect authorization-code flow with `state`, `nonce` and
+  PKCE). Only the email and Google's account id are kept; no name or photo. The login
+  cookie is HttpOnly, Secure and SameSite=Lax, and the database keeps only a hash of it.
+- **Private sessions:** a signed-in user's sessions open only for them; anyone else gets
+  the same 404 as for a session that doesn't exist.
+- **Fairer limits:** signed-in users are counted per account (default 60 AI messages an
+  hour), not per IP address, which a whole office or college shares.
+- **Data rights** (India's DPDP Act, 2023): *Download my data* returns everything stored as
+  JSON, and *Delete my account* erases the account, sessions, calculations and chats.
+- **Retention** ([api/retention.py](api/retention.py)): data from visitors who did not
+  sign in is deleted 30 days after last use; accounts unused for 365 days go with all
+  their data.
+- **Privacy notice** at `/privacy`. It fills in its numbers from the same settings the
+  code uses, so it always describes what the code actually does.
+
 ## Deploy (Render, free tier)
 
 [`render.yaml`](render.yaml) describes the service, so deploying is a few clicks:
@@ -345,7 +366,10 @@ ai-tax-assistant/
 │   ├── chat.py                # web chat endpoints (wrap the same run_turn loop)
 │   ├── uploads.py             # Form 16 upload checks, shared by both endpoints
 │   ├── security.py            # optional site password, AI message limits
+│   ├── accounts.py            # Google sign-in, private sessions, download/delete my data
+│   ├── retention.py           # deletes data past its retention period
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
+│   ├── static/privacy.html    # the privacy notice (served at /privacy)
 │   ├── state.py               # chat history, locks, limits: memory or Redis
 │   ├── tables.py              # database tables (SQLAlchemy)
 │   └── db.py                  # sessions + audit trail; PostgreSQL or SQLite
@@ -371,6 +395,7 @@ ai-tax-assistant/
     ├── test_api.py            # endpoints, upload
     ├── test_chat_api.py       # web chat endpoints, with a fake model
     ├── test_security.py       # site password and AI message limits
+    ├── test_accounts.py       # sign-in, private sessions, data rights, retention
     ├── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
     └── test_state.py          # chat state, locks, shared limits (memory + Redis)
 ```
@@ -386,8 +411,8 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 219 passing** (237 when the storage tests also run against real
-PostgreSQL and Redis; see the top of [tests/test_db.py](tests/test_db.py) and
+**Test suite: 256 passing** (more when the storage and account tests also run against
+real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 
 ### Known limits

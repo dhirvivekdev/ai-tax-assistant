@@ -31,6 +31,18 @@
   .ghost { background: none; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
   .ghost:hover { background: var(--surface-2); border-color: #d6d3c9; }
   .disclaimer { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 6px 24px; border-bottom: 1px solid #f3e4c8; }
+  .disclaimer a { color: inherit; font-weight: 600; }
+
+  /* account: sign-in button, or the signed-in user's menu */
+  #account { position: relative; display: flex; }
+  #account a.ghost { text-decoration: none; color: inherit; }
+  .me-btn { display: inline-flex; align-items: center; gap: 8px; }
+  .initial { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(28,28,26,.12); padding: 6px; }
+  .menu .who { font-size: 12px; color: var(--muted); padding: 6px 10px 8px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; overflow-wrap: anywhere; }
+  .menu a, .menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 8px; padding: 8px 10px; font-size: 14px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  .menu a:hover, .menu button:hover { background: var(--surface-2); }
+  .menu .danger { color: var(--bad); }
 
   main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: 0; }
 
@@ -156,6 +168,7 @@
     header { padding: 8px 12px; gap: 10px; }
     .brand p, .pill { display: none; }
     .ghost { padding: 6px 10px; }
+    .me-btn .email { display: none; }
     .disclaimer { padding: 5px 12px; font-size: 11px; line-height: 1.35; }
 
     #tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -200,8 +213,9 @@
   <span class="spacer"></span>
   <span class="pill" title="The AI model handling the conversation"><span class="dot" id="modelDot"></span><span id="model">Connecting…</span></span>
   <button class="ghost" id="newChat" type="button">New chat</button>
+  <div id="account"></div>
 </header>
-<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored.</div>
+<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored. <a href="/privacy">Privacy notice</a></div>
 <nav id="tabs" aria-label="Views">
   <button type="button" data-view="chat" class="on" aria-pressed="true">Chat</button>
   <button type="button" data-view="panel" aria-pressed="false">Your tax <span class="badge" id="badge" hidden></span></button>
@@ -687,6 +701,58 @@ $("#newChat").onclick = () => {
   renderPanel(); greet(); showView("chat"); $("#badge").hidden = true; focusInput();
 };
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showView(b.dataset.view);
+
+/* ---------------- account ---------------- */
+// Sign-in is optional and only shown if the server has it set up (/auth/me says so).
+const LOGIN_FAILED = {
+  cancelled: "Sign-in was cancelled. You can keep using the assistant without signing in.",
+  expired: "That sign-in took too long or was already used. Please try again.",
+};
+async function renderAccount() {
+  const box = $("#account");
+  let me;
+  try { me = await api("/auth/me"); } catch { return; }
+  if (!me.enabled) { box.innerHTML = ""; return; }
+  if (!me.user) {
+    box.innerHTML = `<a class="ghost" href="/auth/login" title="Optional: higher message limits, and download or delete your data">Sign in</a>`;
+    return;
+  }
+  const email = me.user.email;
+  box.innerHTML = `<button class="ghost me-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+      <span class="initial" aria-hidden="true">${esc(email[0].toUpperCase())}</span><span class="email">${esc(email)}</span></button>
+    <div class="menu" role="menu" hidden>
+      <div class="who">Signed in as<br><b>${esc(email)}</b></div>
+      <a role="menuitem" href="/account/data" download>Download my data</a>
+      <a role="menuitem" href="/privacy">Privacy notice</a>
+      <button role="menuitem" type="button" data-act="logout">Sign out</button>
+      <button role="menuitem" type="button" class="danger" data-act="delete">Delete my account…</button>
+    </div>`;
+  const btn = $(".me-btn", box), menu = $(".menu", box);
+  const open = (on) => { menu.hidden = !on; btn.setAttribute("aria-expanded", on); };
+  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
+  document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+  $("[data-act=logout]", box).onclick = async () => {
+    await api("/auth/logout", { method: "POST" }).catch(() => {});
+    location.href = "/";
+  };
+  $("[data-act=delete]", box).onclick = async () => {
+    open(false);
+    if (!confirm(`Delete the account ${email} and everything stored with it: your sessions, calculations and chats?\n\nThis cannot be undone. You may want to download your data first.`)) return;
+    try {
+      await api("/account", { method: "DELETE" });
+      alert("Your account and all its data have been deleted.");
+      location.href = "/";
+    } catch (e) { addError("Could not delete the account: " + e.message); }
+  };
+}
+// Coming back from a sign-in that did not finish: say why, then tidy the address bar.
+function showLoginProblem() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("login") !== "failed") return;
+  addError(LOGIN_FAILED[q.get("reason")] || "Sign-in did not complete. Please try again.");
+  history.replaceState(null, "", "/");
+}
 log.addEventListener("click", (e) => { if (e.target.closest(".to-panel")) showView("panel"); });
 
 api("/chat/info").then((i) => { $("#model").textContent = i.model; $("#modelDot").classList.add("ok"); })
@@ -694,6 +760,8 @@ api("/chat/info").then((i) => { $("#model").textContent = i.model; $("#modelDot"
 buildForm();
 renderPanel();
 greet();
+showLoginProblem();
+renderAccount();
 focusInput();
 
 // Preview hook for screenshots and demos: /?demo fills the form and calculates.
