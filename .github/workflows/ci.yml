@@ -126,6 +126,7 @@ jobs:
     # Separate steps, so a failure says which part is wrong. Fingerprints are printed
     # (they are not secret) to compare with the ones on your PC and the server.
     steps:
+      - uses: actions/checkout@v5         # for deploy/known_hosts
       - name: Check the deploy secrets exist
         id: secrets
         run: |
@@ -157,15 +158,16 @@ jobs:
             || { echo "::error::The END line is missing. The paste was cut short."; exit 1; }
           ssh-keygen -l -f ~/.ssh/deploy_key \
             || { echo "::error::The header and footer look right but the middle is damaged. Copy the whole file again."; exit 1; }
-      - name: Load the server's identity (DEPLOY_KNOWN_HOSTS)
+      # The server's host key is public (it sends it to anyone who connects), so it
+      # lives in the repo instead of a secret. If the server is rebuilt or DEPLOY_HOST
+      # changes, update deploy/known_hosts (see deploy/DEPLOY.md).
+      - name: Load the server's identity (deploy/known_hosts)
         if: steps.secrets.outputs.ready == 'true'
-        env:
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          cp deploy/known_hosts ~/.ssh/known_hosts
           ssh-keygen -l -f ~/.ssh/known_hosts
           ssh-keygen -F "$HOST" -f ~/.ssh/known_hosts > /dev/null \
-            || { echo "::error::DEPLOY_KNOWN_HOSTS has no entry for DEPLOY_HOST"; exit 1; }
+            || { echo "::error::deploy/known_hosts has no entry for DEPLOY_HOST"; exit 1; }
       - name: Release on the server
         if: steps.secrets.outputs.ready == 'true'
         # The server ignores the command text except as the commit to release.

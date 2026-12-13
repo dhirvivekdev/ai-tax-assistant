@@ -176,13 +176,18 @@ which rolls back to the previous version if the new one isn't healthy.
    restrict,command="/home/deploy/app/deploy/deploy.sh" ssh-ed25519 AAAA... github-actions
    ```
 3. **Tell GitHub (browser).** Repository → Settings → Secrets and variables → Actions →
-   New repository secret, three times:
+   New repository secret, twice:
 
    | Name | Value |
    |---|---|
    | `DEPLOY_HOST` | the server's IP |
-   | `DEPLOY_SSH_KEY` | the whole private key file `taxesmadeeasy_ci` (not `.pub`) |
-   | `DEPLOY_KNOWN_HOSTS` | the output of `ssh-keyscan -t ed25519 <server IP>` |
+   | `DEPLOY_SSH_KEY` | the whole private key file `taxesmadeeasy_ci` (not `.pub`); open it in Notepad, Ctrl+A, Ctrl+C |
+
+   The server's own identity is not a secret (it shows it to anyone who connects), so it
+   lives in the repo as `deploy/known_hosts`. GitHub refuses to connect unless the server
+   proves it holds that key, which stops anyone impersonating the server. If you rebuild
+   the server or change `DEPLOY_HOST`, replace that file with the matching line from your
+   PC's `~/.ssh/known_hosts` after you have logged in once yourself.
 
 4. **Let the server download the image (browser).** After the first run on `main`:
    your GitHub profile → Packages → `ai-tax-assistant` → Package settings → Change
