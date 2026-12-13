@@ -34,6 +34,8 @@ from engine import (
     suggest_deductions,
 )
 
+from .retrieval import as_tool_result
+
 
 # --------------------------------------------------------------------------- #
 # Build a self-contained JSON schema for TaxProfile (no $ref / $defs).
@@ -207,6 +209,18 @@ _SPECS: list[_ToolSpec] = [
         properties={"profile": _PROFILE_SCHEMA, "regime": {"type": "string", "enum": ["old", "new"]}},
         required=["profile", "regime"],
     ),
+    _ToolSpec(
+        name="search_tax_updates",
+        description=(
+            "Search the site's tax updates and filing tips: new laws (Income-tax Act 2025), "
+            "Budget changes, ITR forms, deadlines (late/belated and revised returns) and "
+            "practical tips. Returns matching entries with official links, plus any deadline "
+            "still ahead. Use it for news, deadline or 'what changed' questions, and once "
+            "after a comparison to add one relevant tip. Information only, never a tax amount."
+        ),
+        properties={"query": {"type": "string", "description": "The question in a few words"}},
+        required=["query"],
+    ),
 ]
 
 # OpenAI-compatible (Ollama, Groq, vLLM, …) — the default for the Llama-based layer.
@@ -265,5 +279,9 @@ def run_tool(name: str, arguments: dict[str, Any], as_of: date | None = None) ->
     if name == "prepare_return":
         profile = TaxProfile.model_validate(arguments["profile"])
         return prepare_return(profile, Regime(arguments["regime"]), today).model_dump(mode="json")
+
+    if name == "search_tax_updates":
+        # Retrieval, not calculation: entries from assistant/knowledge.py with their links.
+        return as_tool_result(str(arguments.get("query", "")), today)
 
     raise ValueError(f"Unknown tool: {name!r}")

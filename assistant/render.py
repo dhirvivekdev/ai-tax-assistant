@@ -88,4 +88,14 @@ def render_tool_result(tool: str, result: dict[str, Any]) -> str:
         out += [f"Note: {w}" for w in result["warnings"]] + [result["disclaimer"]]
         return "\n".join(out)
 
+    if tool == "search_tax_updates":
+        entries = result["matches"] or result["upcoming_deadlines"]
+        if not entries:
+            return "The site's tax updates don't cover that. See /updates for what they do cover."
+        out = []
+        for e in entries:
+            note = "" if e["status"] == "checked" else " (reported; confirm at the link)"
+            out.append(f"- {e['title']}: {e['summary']} Source: {e['link']}{note}")
+        return "\n".join(out)
+
     return "Result: " + str(result)

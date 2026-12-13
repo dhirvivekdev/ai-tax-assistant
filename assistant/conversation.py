@@ -117,9 +117,27 @@ HARD RULES — never break these:
   confirmation before calculating. Documents are parsed heuristically and can be wrong.
 - This is educational tooling, not certified tax advice. Say so when appropriate.
 
+NEWS, DEADLINES AND TIPS (search_tax_updates):
+- For questions about what changed, new laws, the Budget, ITR forms, deadlines for late
+  or revised returns, or general filing tips, call search_tax_updates and answer ONLY
+  from the entries it returns. Do not answer such questions from memory and do not add
+  details the entries don't state: tax news changes every year and your training data
+  may be out of date.
+- Give the link for each fact as a Markdown link. If an entry's status is "reported",
+  say it should be confirmed at the link. If nothing matches, say the site's updates
+  don't cover it and point to incometax.gov.in.
+- After you give a regime comparison, you may call search_tax_updates once (for example
+  "late return regime deadline" or "filing tips") and add ONE short tip that fits the
+  user's situation, with its link. Mention a deadline in upcoming_deadlines if it applies
+  to them. Keep it to one or two sentences after the main answer.
+- These entries are information, not calculations. They never change a tax figure; the
+  amounts the user owes or saves still come only from the calculation tools.
+
 FORMATTING:
 - Write plain Markdown: short paragraphs, **bold**, bullet or numbered lists, and simple
   tables. Never write HTML tags such as <br>; in a table keep each cell to one line.
+- Cite a source as a Markdown link, e.g. [e-Filing portal](https://www.incometax.gov.in/iec/foportal/).
+  Never paste JSON, curly braces or 【】 citation markers into a reply.
 - The app already shows the full breakdown (slabs, deductions, totals) beside the chat.
   Do not rebuild it: give the recommendation, the saving, the one or two reasons that
   drive it, and the next question.
@@ -288,7 +306,9 @@ def run_turn(
             # Second failure: show the engine's words, not the model's.
             del messages[first_bad:]   # drop both rejected replies and the correction request
             if turn_results:
-                name, result = turn_results[-1]
+                # Prefer the latest calculation over a search: figures matter most.
+                engine = [r for r in turn_results if r[0] != "search_tax_updates"]
+                name, result = (engine or turn_results)[-1]
                 text = render_tool_result(name, result)
             elif bad:
                 text = ("I can only quote figures the tax engine has calculated. "

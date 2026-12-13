@@ -284,7 +284,12 @@ const regimeName = (r) => r === "old" ? "Old regime" : "New regime";
 function md(text) {
   const lines = esc(text).split(/\r?\n/);
   const out = [];
+  // Links: [text](https://…) or a bare https://… address. The text is already escaped,
+  // and only https is accepted, so a reply can never smuggle in javascript: or markup.
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   const inline = (s) => s
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?])/g,
+      (m, text, href, before, bare) => text ? link(href, text) : before + link(bare, bare))
     .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -430,8 +435,16 @@ async function runTurn(makeRequest) {
       data = await makeRequest(await ensureSession());
     }
     stopTyping();
-    const tools = (data.results || []).filter((r) => !r.result?.error);
+    const ok = (data.results || []).filter((r) => !r.result?.error);
+    // Searches of the tax updates are sources to show, not calculations for the panel.
+    const tools = ok.filter((r) => r.tool !== "search_tax_updates");
+    const searches = ok.filter((r) => r.tool === "search_tax_updates");
     let html = md(data.reply || "(no reply)");
+    const sources = new Map();
+    for (const s of searches) for (const e of s.result.matches || []) sources.set(e.link + e.title, e);
+    if (sources.size) html += `<div class="via">From the <a href="/updates" target="_blank">tax updates</a>: `
+      + [...sources.values()].map((e) => `<a href="${esc(e.link)}" target="_blank" rel="noopener" title="${esc(e.title)}">${esc(e.link_label)}</a>`).join(" · ")
+      + `</div>`;
     if (tools.length) html += `<div class="via">Figures from the tax engine: ${[...new Set(tools.map((t) => t.tool.replace(/_/g, " ")))].join(", ")}</div>`
       + `<button type="button" class="to-panel">See the breakdown →</button>`;
     addBot(html);

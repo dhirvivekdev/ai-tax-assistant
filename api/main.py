@@ -108,7 +108,8 @@ def updates() -> HTMLResponse:
     page = (STATIC_DIR / "updates.html").read_text("utf-8")
     page = (page.replace("{{LAST_CHECKED}}", tax_updates.day_label(tax_updates.last_checked()))
                 .replace("{{SITES}}", tax_updates.render_sites())
-                .replace("{{UPDATES}}", tax_updates.render(today_in_india)))
+                .replace("{{UPDATES}}", tax_updates.render(today_in_india))
+                .replace("{{TIPS}}", tax_updates.render(today_in_india, tips=True)))
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 

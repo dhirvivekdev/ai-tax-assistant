@@ -290,6 +290,24 @@ Sign-in is optional: the assistant works without it. With `GOOGLE_CLIENT_ID` and
 - **Privacy notice** at `/privacy`. It fills in its numbers from the same settings the
   code uses, so it always describes what the code actually does.
 
+## Tax updates and retrieval (RAG)
+
+`/updates` lists new laws, forms, deadlines, Budget changes and filing tips. Each entry in
+[assistant/knowledge.py](assistant/knowledge.py) has an official link (tests allow only
+government sites), the date it was last checked, and whether it was read on the official
+page (*checked*) or only reported by tax publications (*reported*).
+
+The assistant answers news and tips questions from the same entries
+(retrieval-augmented generation). It calls the `search_tax_updates` tool,
+[assistant/retrieval.py](assistant/retrieval.py) ranks the entries with BM25, and the model
+answers from what comes back, with the links. After a regime comparison it may add one
+tip that fits the user. Keyword search (not embeddings) because the knowledge base is a few
+dozen entries: exact, instant, free, explainable; the method sits behind one function.
+
+Retrieval never touches the calculation. Entries hold no amounts a user owes (tips are
+tested to contain no rupee figures), and the figure guard still checks every reply: a
+fee quoted from a retrieved entry passes, an invented one is sent back.
+
 ## Deploy (Render, free tier)
 
 [`render.yaml`](render.yaml) describes the service, so deploying is a few clicks:
@@ -370,7 +388,7 @@ ai-tax-assistant/
 │   ├── retention.py           # deletes data past its retention period
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
 │   ├── static/privacy.html    # the privacy notice (served at /privacy)
-│   ├── tax_updates.py         # entries for /updates: new laws, forms, deadlines, each with an official link
+│   ├── tax_updates.py         # renders /updates from assistant/knowledge.py
 │   ├── static/updates.html    # the tax updates page around those entries
 │   ├── state.py               # chat history, locks, limits: memory or Redis
 │   ├── tables.py              # database tables (SQLAlchemy)
@@ -385,6 +403,8 @@ ai-tax-assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine
 │   ├── guard.py               # rejects figures the engine did not produce
+│   ├── knowledge.py           # tax news and tips, each with an official link (the RAG source)
+│   ├── retrieval.py           # BM25 search over knowledge.py (the search_tax_updates tool)
 │   └── render.py              # engine-only text, used as the fallback
 ├── parsing/
 │   └── form16.py              # PDF → prefilled inputs
@@ -399,6 +419,7 @@ ai-tax-assistant/
     ├── test_security.py       # site password and AI message limits
     ├── test_accounts.py       # sign-in, private sessions, data rights, retention
     ├── test_tax_updates.py    # every update has an official https link and a checked date
+    ├── test_retrieval.py      # questions find the right entries; the guard still holds
     ├── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
     └── test_state.py          # chat state, locks, shared limits (memory + Redis)
 ```
@@ -414,7 +435,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 276 passing** (more when the storage and account tests also run against
+**Test suite: 304 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 

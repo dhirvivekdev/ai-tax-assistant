@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from api import tax_updates
 from api.main import app
-from api.tax_updates import OFFICIAL_SITES, UPDATES, Update
+from api.tax_updates import OFFICIAL_SITES, UPDATES, Update  # the entries live in assistant/knowledge.py
 
 
 @pytest.mark.parametrize("u", UPDATES, ids=lambda u: u.title[:40])
@@ -29,8 +29,22 @@ def test_every_entry_links_to_an_official_site_over_https(u: Update):
 def test_every_entry_is_complete_and_dated(u: Update):
     assert u.title.strip() and u.summary.strip() and u.applies_to.strip() and u.link_label.strip()
     assert u.status in ("checked", "reported")
-    assert u.category in ("Deadline", "New law", "Forms", "Budget")
+    assert u.category in ("Deadline", "New law", "Forms", "Budget", "Tip")
     assert isinstance(u.when, date) and isinstance(u.checked_on, date)
+
+
+def test_tips_carry_no_rupee_amounts():
+    """Tips are general advice. An amount someone owes or saves comes only from the engine."""
+    from assistant.guard import figures_in
+    for u in UPDATES:
+        if u.category == "Tip":
+            assert not figures_in(u.title + " " + u.summary), u.title
+
+
+def test_tips_have_their_own_section():
+    assert all(u.category == "Tip" for u in tax_updates.sorted_updates(tips=True))
+    assert all(u.category != "Tip" for u in tax_updates.sorted_updates())
+    assert tax_updates.sorted_updates(tips=True)
 
 
 def test_titles_are_unique():
