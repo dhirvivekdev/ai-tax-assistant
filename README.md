@@ -260,6 +260,12 @@ HTTPS: step by step in [deploy/DEPLOY.md](deploy/DEPLOY.md).
 - [deploy/Caddyfile.prod](deploy/Caddyfile.prod) serves the domain: automatic Let's
   Encrypt certificates, HTTP→HTTPS and www→bare-domain redirects, security headers,
   compression.
+- **CI/CD** ([.github/workflows/ci.yml](.github/workflows/ci.yml)): every push and pull
+  request runs the tests against real PostgreSQL and Redis, lints the scripts, compose
+  files and Caddyfiles, and builds the image. On `main` the image is stored in GitHub's
+  container registry and [deploy/deploy.sh](deploy/deploy.sh) releases it on the server
+  over a key that can do nothing else, waits for health checks, and rolls back if the
+  new version isn't healthy.
 
 ## Deploy (Render, free tier)
 

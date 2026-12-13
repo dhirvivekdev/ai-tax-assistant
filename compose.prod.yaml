@@ -28,7 +28,12 @@ services:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. DOMAIN=taxesmadeeasy.in}
     logging: *logging
 
+  # The server never builds the image. GitHub Actions builds it once per commit, tests
+  # it, and stores it in GitHub's container registry; the server downloads exactly that
+  # image. IMAGE_TAG (the commit's ID) is written into .env by deploy/deploy.sh.
   app:
+    image: ${APP_IMAGE:-ghcr.io/dhirvivekdev/ai-tax-assistant}:${IMAGE_TAG:-main}
+    build: !reset null
     logging: *logging
 
   # The database and Redis publish no ports on the server at all: only the other
@@ -43,4 +48,5 @@ services:
     logging: *logging
 
   migrate:
+    image: ${APP_IMAGE:-ghcr.io/dhirvivekdev/ai-tax-assistant}:${IMAGE_TAG:-main}
     logging: *logging

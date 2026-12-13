@@ -129,9 +129,14 @@ secrets exist on the server; it is never in git or in the image.
 
 ## 7. Start it (server)
 
+The server doesn't build the app: GitHub Actions builds an image for every commit on
+`main` and stores it at `ghcr.io/dhirvivekdev/ai-tax-assistant`. Release the newest one
+with the same script the automatic deploys use:
+
 ```bash
 cd ~/app
-docker compose up -d --build       # build the image on the server and start everything
+git fetch
+deploy/deploy.sh "$(git rev-parse origin/main)"   # download, start, wait until healthy
 docker compose ps                  # all "Up"; app copies and databases "(healthy)"
 docker compose logs -f proxy       # watch Caddy get the certificate; Ctrl+C to stop watching
 ```
@@ -152,16 +157,46 @@ the HTTPS setup (expect an A).
 
 ---
 
-## Updating to a new version (server)
+## Automatic deploys (once)
+
+After this, every push to `main` that passes the tests goes live by itself
+([.github/workflows/ci.yml](../.github/workflows/ci.yml)):
+tests → build the image → store it in the registry → `deploy/deploy.sh` on the server,
+which rolls back to the previous version if the new one isn't healthy.
+
+1. **A key just for GitHub (PC).** It has no passphrase, since nobody is there to type
+   one, so the server limits it to running `deploy/deploy.sh` and nothing else:
+   ```powershell
+   ssh-keygen -t ed25519 -N '""' -C "github-actions" -f $env:USERPROFILE\.ssh\taxesmadeeasy_ci
+   ```
+2. **Let it in, but only for deploys (server).** Append one line to
+   `~/.ssh/authorized_keys`: the word `restrict` blocks shells, port forwarding and the
+   rest, and `command=` replaces whatever the key asks to run with the deploy script:
+   ```
+   restrict,command="/home/deploy/app/deploy/deploy.sh" ssh-ed25519 AAAA... github-actions
+   ```
+3. **Tell GitHub (browser).** Repository → Settings → Secrets and variables → Actions →
+   New repository secret, three times:
+
+   | Name | Value |
+   |---|---|
+   | `DEPLOY_HOST` | the server's IP |
+   | `DEPLOY_SSH_KEY` | the whole private key file `taxesmadeeasy_ci` (not `.pub`) |
+   | `DEPLOY_KNOWN_HOSTS` | the output of `ssh-keyscan -t ed25519 <server IP>` |
+
+4. **Let the server download the image (browser).** After the first run on `main`:
+   your GitHub profile → Packages → `ai-tax-assistant` → Package settings → Change
+   visibility → Public. (The code is public already; this lets the server pull without
+   a password.)
+
+## Updating to a new version
+
+Push to `main`. Watch it under the repository's **Actions** tab; the deploy job prints
+the server's output. To release or roll back to a specific commit by hand:
 
 ```bash
-cd ~/app
-git pull                         # fetch the new code
-docker compose up -d --build     # rebuild; containers whose image changed are replaced
+cd ~/app && git fetch && deploy/deploy.sh <40-character commit ID>
 ```
-
-Phase 5 replaces this with GitHub Actions: tests run on every push, and the server
-updates itself.
 
 ## Everyday commands (server)
 
