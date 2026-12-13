@@ -1,0 +1,182 @@
+# Deploying to your own server
+
+How the app goes from your laptop to `https://taxesmadeeasy.in` on a rented Linux
+server (a VPS). It takes about an hour the first time. Commands marked **PC** run in
+PowerShell on your computer; commands marked **server** run on the VPS over SSH.
+
+```
+visitor ──HTTPS──► taxesmadeeasy.in ──DNS──► your VPS's IP address
+                                              │  firewall: only 22, 80, 443 open
+                                              ▼
+                                   Caddy (HTTPS, load balancer)
+                                     ├──► app copy 1 ─┐
+                                     └──► app copy 2 ─┼──► PostgreSQL
+                                                      └──► Redis
+```
+
+Files involved: [setup-server.sh](setup-server.sh) (one-time server setup),
+[../compose.prod.yaml](../compose.prod.yaml) (production changes to `compose.yaml`) and
+[Caddyfile.prod](Caddyfile.prod) (HTTPS and the domain).
+
+---
+
+## 1. Make an SSH key (PC, once)
+
+SSH is how you control the server: a terminal on your PC that runs commands on the
+server. A **key pair** replaces passwords. The *private* key stays on your PC and never
+leaves it; the *public* key goes on the server. Only someone holding the private key
+can log in, and unlike a password it can't be guessed.
+
+```powershell
+ssh-keygen -t ed25519 -C "taxesmadeeasy"
+# press Enter to accept the location; choose a passphrase (it protects the key file)
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub      # the PUBLIC key: safe to share
+```
+
+## 2. Rent the server
+
+Any VPS provider works. Choose:
+- **Ubuntu 24.04 LTS** (or a newer LTS), x86-64.
+- **1 GB RAM** is enough (the setup script adds 2 GB of swap); 2 GB is more comfortable.
+- **A region in India** (Bangalore or Mumbai), so pages load fast for Indian visitors.
+- **SSH key authentication**: paste the public key from step 1 when asked.
+
+Note the server's **public IPv4 address**.
+
+If the provider has its own firewall in its dashboard, allow inbound TCP 22, 80, 443
+and UDP 443 there too.
+
+## 3. Log in (PC)
+
+```powershell
+ssh root@<server IP>
+```
+
+The first time, SSH shows the server's fingerprint and asks whether to trust it: type
+`yes`. If the provider gave you a password instead of using your key, add the key now,
+then log in again (it shouldn't ask for the password any more):
+
+```powershell
+Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@<server IP> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+## 4. Set the server up (server, as root, once)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dhirvivekdev/ai-tax-assistant/main/deploy/setup-server.sh -o setup.sh
+less setup.sh          # read it first: q to quit
+bash setup.sh
+```
+
+When it finishes, **keep that window open** and check that the new user can log in,
+from a second PowerShell window:
+
+```powershell
+ssh deploy@<server IP>
+```
+
+If that works, close the root session. From now on you always log in as `deploy`.
+
+## 5. Point the domain at the server
+
+At the registrar where you bought the domain, open its **DNS** settings and create:
+
+| Type | Name / Host | Value | TTL |
+|---|---|---|---|
+| A | `@` (the bare domain) | the server's IPv4 | 300 or "Auto" |
+| A | `www` | the server's IPv4 | 300 or "Auto" |
+
+Remove any other A or AAAA records for `@` and `www` (registrars often add a "parking"
+page). Check it has taken effect (can take from minutes to a few hours):
+
+```powershell
+Resolve-DnsName taxesmadeeasy.in -Type A        # should show the server's IP
+```
+
+## 6. Settings (server, as deploy)
+
+```bash
+cd ~/app
+cp .env.example .env
+openssl rand -hex 32     # run twice: one for POSTGRES_PASSWORD, one for APP_PASSWORD if you want a password
+nano .env                # edit; Ctrl+O, Enter to save, Ctrl+X to quit
+chmod 600 .env           # only you can read it
+```
+
+`.env` on the server needs:
+
+```ini
+# always use the production settings
+COMPOSE_FILE=compose.yaml:compose.prod.yaml
+DOMAIN=taxesmadeeasy.in
+# hex, because / + = would break the database URL it goes into
+POSTGRES_PASSWORD=<the hex string>
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=<your Groq key>
+LLM_MODEL=openai/gpt-oss-120b
+LLM_FALLBACK_MODEL=openai/gpt-oss-20b
+APP_PASSWORD=<optional: leave out for an open site>
+```
+
+Delete the Ollama lines from the copied example. The `.env` file is the only place
+secrets exist on the server; it is never in git or in the image.
+
+## 7. Start it (server)
+
+```bash
+cd ~/app
+docker compose up -d --build       # build the image on the server and start everything
+docker compose ps                  # all "Up"; app copies and databases "(healthy)"
+docker compose logs -f proxy       # watch Caddy get the certificate; Ctrl+C to stop watching
+```
+
+In the proxy log, look for `certificate obtained successfully` for both names. Then
+open **https://taxesmadeeasy.in**.
+
+## 8. Check it
+
+```powershell
+curl.exe -I http://taxesmadeeasy.in            # 308 redirect to https://
+curl.exe https://taxesmadeeasy.in/health       # {"status":"ok",...}
+curl.exe -I https://www.taxesmadeeasy.in       # 301 to https://taxesmadeeasy.in/
+```
+
+From outside, only 22, 80 and 443 should answer. https://www.ssllabs.com/ssltest/ grades
+the HTTPS setup (expect an A).
+
+---
+
+## Updating to a new version (server)
+
+```bash
+cd ~/app
+git pull                         # fetch the new code
+docker compose up -d --build     # rebuild; containers whose image changed are replaced
+```
+
+Phase 5 replaces this with GitHub Actions: tests run on every push, and the server
+updates itself.
+
+## Everyday commands (server)
+
+| Command | What it does |
+|---|---|
+| `docker compose ps` | What is running, and whether it's healthy |
+| `docker compose logs -f app` | Follow both app copies' output |
+| `docker compose restart app` | Restart the app copies |
+| `docker compose exec db psql -U tax -d tax` | Look inside the database |
+| `docker system df` | Disk used by images, containers and volumes |
+| `sudo ufw status` | Firewall rules |
+| `sudo fail2ban-client status sshd` | Addresses banned for SSH guessing |
+
+## When something goes wrong
+
+- **No certificate, the browser warns:** DNS doesn't point at the server yet (step 5),
+  or port 80/443 is blocked by the provider's firewall. Caddy retries by itself; check
+  with `docker compose logs proxy`.
+- **`ssh: Permission denied (publickey)`:** your key isn't on the server for that user.
+  Log in through the provider's web console, then fix `~/.ssh/authorized_keys`.
+- **502 Bad Gateway:** Caddy is up but no app copy answers. `docker compose ps` and
+  `docker compose logs app`.
+- **Out of memory during the build:** `free -h` should show the 2 GB swap. Rerun
+  `setup-server.sh` if it doesn't.

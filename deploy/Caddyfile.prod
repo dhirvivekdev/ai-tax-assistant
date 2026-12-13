@@ -1,0 +1,45 @@
+# The production front door, used on the server instead of ../Caddyfile
+# (compose.prod.yaml swaps it in). {$DOMAIN} comes from DOMAIN in the server's .env.
+#
+# Because the site address is a real domain name, Caddy does HTTPS by itself: on first
+# start it proves to Let's Encrypt that it controls the domain (by answering a challenge
+# on port 80 or 443), receives a free certificate, stores it in the caddydata volume and
+# renews it before it expires. It also redirects http:// to https://.
+
+{$DOMAIN} {
+	# Compress responses: the page and JSON shrink to about a quarter over the wire.
+	encode zstd gzip
+
+	header {
+		# Browsers: only ever use HTTPS for this site, for the next year (HSTS).
+		Strict-Transport-Security "max-age=31536000"
+		# Don't guess file types; don't show this site inside another site's frame;
+		# don't send our full URLs (they contain session ids) to other sites.
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Don't advertise which web server this is.
+		-Server
+	}
+
+	# Refuse huge uploads at the door (Form 16 PDFs are capped at 10 MB by the app).
+	request_body {
+		max_size 12MB
+	}
+
+	# The same load balancing as locally: see ../Caddyfile for what each line does.
+	reverse_proxy {
+		dynamic a app 8000 {
+			refresh 5s
+		}
+		lb_policy round_robin
+		lb_try_duration 5s
+		fail_duration 30s
+	}
+}
+
+# www.taxesmadeeasy.in -> taxesmadeeasy.in (one address, so one set of cookies,
+# bookmarks and search results). Caddy gets a certificate for www too.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

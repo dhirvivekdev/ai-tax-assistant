@@ -248,6 +248,19 @@ tool-calling server works, so you can swap models or hosts without touching code
 
 ---
 
+## Deploy to your own server
+
+The full system from *Run in Docker* on a rented Linux server, at its own domain with
+HTTPS: step by step in [deploy/DEPLOY.md](deploy/DEPLOY.md).
+
+- [deploy/setup-server.sh](deploy/setup-server.sh) prepares a fresh Ubuntu server once:
+  updates, a key-only SSH user, firewall (22/80/443), fail2ban, swap, Docker.
+- [compose.prod.yaml](compose.prod.yaml) is layered over `compose.yaml`: Caddy listens
+  on 80/443, the database and Redis publish no ports, logs are capped.
+- [deploy/Caddyfile.prod](deploy/Caddyfile.prod) serves the domain: automatic Let's
+  Encrypt certificates, HTTP→HTTPS and www→bare-domain redirects, security headers,
+  compression.
+
 ## Deploy (Render, free tier)
 
 [`render.yaml`](render.yaml) describes the service, so deploying is a few clicks:
@@ -332,6 +345,8 @@ ai-tax-assistant/
 ├── alembic.ini
 ├── compose.yaml, Dockerfile   # the containers (see Run in Docker)
 ├── Caddyfile                  # the proxy / load balancer
+├── compose.prod.yaml          # production changes (ports 80/443, HTTPS)
+├── deploy/                    # server setup script, production Caddyfile, DEPLOY.md
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine

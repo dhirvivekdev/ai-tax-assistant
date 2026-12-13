@@ -1,0 +1,46 @@
+# Production changes, layered on top of compose.yaml. Compose reads both files and
+# merges them: anything here adds to, or replaces, what compose.yaml says.
+#
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+#
+# On the server, COMPOSE_FILE=compose.yaml:compose.prod.yaml in .env makes that the
+# default, so a plain `docker compose up -d --build` does the right thing.
+
+# Docker keeps every container's output in a log file that otherwise grows forever and
+# can fill a small server's disk. Keep at most 3 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  proxy:
+    ports: !override              # replace the local port list entirely
+      - "80:80"                   # HTTP: certificate challenges, then redirects to HTTPS
+      - "443:443"                 # HTTPS
+      - "443:443/udp"             # HTTP/3, which runs over UDP
+    volumes: !override
+      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddydata:/data           # the certificates: keep them, or Let's Encrypt's
+                                  # rate limits bite after a few re-issues
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. DOMAIN=taxesmadeeasy.in}
+    logging: *logging
+
+  app:
+    logging: *logging
+
+  # The database and Redis publish no ports on the server at all: only the other
+  # containers can reach them. (Docker's published ports skip the server's firewall,
+  # so "not published" is the only safe setting.)
+  db:
+    ports: !reset []
+    logging: *logging
+
+  redis:
+    ports: !reset []
+    logging: *logging
+
+  migrate:
+    logging: *logging
