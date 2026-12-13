@@ -1,0 +1,18 @@
+# Docker Compose: describes the whole system (every container, how they connect, what
+# storage they keep) in one file, so `docker compose up` starts all of it.
+# Phase 1 has one service. Postgres (phase 2) and Redis (phase 3) join here later.
+
+services:
+  app:
+    build: .                      # build the image from ./Dockerfile
+    image: taxesmadeeasy-app      # name the result, so it's easy to find
+    ports:
+      - "8000:8000"               # YOUR PC's port 8000 -> the container's port 8000
+    env_file: .env                # LLM_API_KEY etc. are read from your .env at start-up,
+                                  # never copied into the image
+    volumes:
+      - appdata:/data             # the named volume below is mounted at /data
+    restart: unless-stopped       # if the app crashes, Docker starts it again
+
+volumes:
+  appdata:                        # storage managed by Docker; survives rebuilds

@@ -157,6 +157,25 @@ reply, never from the model's text. A **Your details** form calls the engine dir
 (no AI), so it also works when the model is unavailable or rate-limited; edits made there
 are passed to the model with the next message.
 
+### Run in Docker
+
+The same app, packaged as a Linux container with Python 3.12, whatever your own machine
+runs. Needs Docker Desktop (Windows: with WSL 2).
+
+```bash
+docker compose up --build -d      # build the image and start it in the background
+# open http://localhost:8000
+docker compose logs -f app        # follow the server's output
+docker compose down               # stop and remove the container (data is kept)
+```
+
+- [Dockerfile](Dockerfile) is the recipe for the image; every step is commented.
+- [.dockerignore](.dockerignore) keeps `.env`, the virtualenv and local data out of it.
+- [compose.yaml](compose.yaml) runs it: port 8000, settings from `.env` passed in at
+  start-up (never stored in the image), and a named volume `appdata` at `/data` for the
+  SQLite file, so data survives rebuilds. `docker compose down -v` deletes that volume.
+- The app runs as an unprivileged user, and Docker checks `/health` every 30 seconds.
+
 ### Run the chat assistant (Phase 3)
 
 The assistant uses an **OpenAI-compatible** endpoint, so a **free Llama** runs the

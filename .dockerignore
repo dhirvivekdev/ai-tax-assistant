@@ -1,0 +1,28 @@
+# Files Docker must NOT copy into the image (like .gitignore, but for builds).
+# Smaller images build faster, and secrets never end up baked inside one.
+
+# Secrets: they are passed in at run time instead (compose.yaml: env_file).
+.env
+.env.*
+!.env.example
+
+# Local machinery that the image recreates or doesn't need.
+.venv/
+.git/
+.github/
+.pytest_cache/
+**/__pycache__/
+*.egg-info/
+build/
+dist/
+
+# Local data: the container keeps its own database on a volume.
+*.db
+*.sqlite3
+
+# Not needed to run the app.
+tests/
+.vscode/
+.claude/
+CLAUDE.md
+render.yaml
