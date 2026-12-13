@@ -20,13 +20,13 @@ from __future__ import annotations
 import base64
 import os
 import secrets
-import threading
 import time
-from collections import deque
-from typing import Callable
+from typing import Any, Callable
 
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
+
+from . import state
 
 OPEN_PATHS = {"/health"}   # the host's health check must work without the password
 
@@ -68,48 +68,46 @@ async def require_password(request: Request, call_next: Callable) -> Response:
 class MessageLimiter:
     """Sliding-window counts of AI messages: per visitor per hour, and site-wide per day.
 
-    Kept in memory: a free host runs one process and restarts often, and losing the
-    counts on a restart only errs towards letting people in. `clock` is injectable so
-    tests don't have to wait an hour.
+    The counts live in a state store (api/state.py): this process's memory by default,
+    or Redis when REDIS_URL is set, so that every copy of the app shares one count
+    instead of each allowing the full limit. `clock` is injectable so tests don't have
+    to wait an hour; it is wall-clock time because several machines must agree on it.
     """
 
-    def __init__(self, per_visitor_hour: int, site_day: int, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, per_visitor_hour: int, site_day: int,
+                 clock: Callable[[], float] = time.time, store: Any = None):
         self.per_visitor_hour = per_visitor_hour
         self.site_day = site_day
         self.clock = clock
-        self._visitors: dict[str, deque[float]] = {}
-        self._site: deque[float] = deque()
-        self._lock = threading.Lock()
+        self.store = store if store is not None else state.MemoryState()
 
     def check(self, visitor: str) -> str | None:
         """Record one message and return None, or return why it is refused."""
         now = self.clock()
-        with self._lock:
-            mine = self._visitors.setdefault(visitor, deque())
-            for window, span in ((mine, 3600), (self._site, 86400)):
-                while window and window[0] <= now - span:
-                    window.popleft()
-            if len(self._site) >= self.site_day:
-                return ("This demo has reached its daily limit of AI messages. The "
-                        "Your details form still works; the chat resets within a day.")
-            if len(mine) >= self.per_visitor_hour:
-                wait = int(mine[0] + 3600 - now) // 60 + 1
-                return (f"You've reached the limit of {self.per_visitor_hour} AI messages an hour. "
-                        f"Try again in about {wait} minutes; the Your details form still works.")
-            mine.append(now)
-            self._site.append(now)
-            return None
+        full, oldest = self.store.record_hit(
+            [("site", self.site_day, 86400), (f"visitor:{visitor}", self.per_visitor_hour, 3600)], now)
+        if full == 0:
+            return ("This demo has reached its daily limit of AI messages. The "
+                    "Your details form still works; the chat resets within a day.")
+        if full == 1:
+            wait = int(oldest + 3600 - now) // 60 + 1
+            return (f"You've reached the limit of {self.per_visitor_hour} AI messages an hour. "
+                    f"Try again in about {wait} minutes; the Your details form still works.")
+        return None
 
 
 limiter = MessageLimiter(
     per_visitor_hour=_int_env("CHAT_LIMIT_PER_HOUR", 30),
     site_day=_int_env("CHAT_LIMIT_PER_DAY", 150),
+    store=state.shared,   # memory or Redis, decided when the first message arrives
 )
 
 
 def visitor_id(request: Request) -> str:
-    """The client's address. Behind a host's proxy this is only right when uvicorn runs
-    with --proxy-headers, which render.yaml sets."""
+    """The client's address. Behind a proxy (Render's, or Caddy in compose.yaml) this is
+    only right when uvicorn runs with --proxy-headers and trusts the proxy through
+    FORWARDED_ALLOW_IPS; otherwise every visitor would look like the proxy and share
+    one limit."""
     return request.client.host if request.client else "unknown"
 
 

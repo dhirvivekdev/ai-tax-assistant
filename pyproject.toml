@@ -25,6 +25,11 @@ postgres = [
     # it the app uses a SQLite file. "binary" ships its own libpq, so nothing to compile.
     "psycopg[binary]>=3.2",
 ]
+redis = [
+    # Shared chat state and message limits for running several copies of the app.
+    # Only needed when REDIS_URL is set; without it that state stays in memory.
+    "redis>=5.0",
+]
 assistant = [
     # OpenAI-compatible client — talks to a local Llama via Ollama, to Groq's free
     # tier, or any OpenAI-compatible server, all via LLM_BASE_URL. No paid API
@@ -37,6 +42,7 @@ parsing = [
 dev = [
     "pytest>=8.0",
     "httpx>=0.27",               # FastAPI TestClient
+    "fakeredis>=2.26",           # an in-process Redis for tests (tests/test_state.py)
 ]
 
 [project.scripts]

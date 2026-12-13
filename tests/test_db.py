@@ -45,8 +45,6 @@ def database(request, tmp_path, monkeypatch):
 
 @pytest.fixture()
 def client(database, monkeypatch):
-    monkeypatch.setattr(chat, "_conversations", {})
-    monkeypatch.setattr(chat, "_seen", {})
     monkeypatch.setattr(security, "limiter", security.MessageLimiter(1000, 1000))
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     with TestClient(app) as c:

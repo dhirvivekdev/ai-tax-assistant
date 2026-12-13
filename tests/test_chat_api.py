@@ -22,8 +22,6 @@ PROFILE = {"salary": {"basic_salary": 1200000}}
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(chat, "_conversations", {})
-    monkeypatch.setattr(chat, "_seen", {})
     monkeypatch.setattr(security, "limiter", security.MessageLimiter(1000, 1000))
     with TestClient(app) as c:
         yield c
@@ -74,7 +72,7 @@ def test_history_carries_over_between_messages(client, monkeypatch):
     assert sent == ["hi", "12 lakh"]
 
 
-def test_model_failure_is_a_502_and_history_is_unchanged(client, monkeypatch):
+def test_model_failure_is_a_502_and_history_is_unchanged(client, monkeypatch, fresh_state):
     class Broken:
         class chat:
             class completions:
@@ -84,13 +82,13 @@ def test_model_failure_is_a_502_and_history_is_unchanged(client, monkeypatch):
 
     monkeypatch.setattr(chat, "llm_client", lambda: Broken)
     sid = client.post("/chat/sessions").json()["session_id"]
-    before = list(chat._conversations[sid])
+    before = fresh_state.load_chat(sid)
 
     r = client.post(f"/chat/{sid}/messages", json={"message": "hi"})
 
     assert r.status_code == 502
     assert "Invalid API Key" in r.json()["detail"]
-    assert chat._conversations[sid] == before
+    assert fresh_state.load_chat(sid) == before
 
 
 def test_unknown_session_is_404(client, monkeypatch):
@@ -103,11 +101,11 @@ def test_empty_message_is_rejected(client):
     assert client.post(f"/chat/{sid}/messages", json={"message": ""}).status_code == 422
 
 
-def test_session_resumes_from_saved_profile_after_restart(client, monkeypatch):
+def test_session_resumes_from_saved_profile_after_restart(client, monkeypatch, fresh_state):
     fake = use_model(monkeypatch, [_assistant_msg(content="Welcome back.")])
     sid = client.post("/chat/sessions").json()["session_id"]
     db.save_profile(sid, PROFILE)
-    chat._conversations.clear()   # as if the server restarted
+    fresh_state._chats.clear()   # as if the history were lost (restart, Redis wiped, expired)
 
     client.post(f"/chat/{sid}/messages", json={"message": "continue"})
 

@@ -24,8 +24,6 @@ def basic(password: str, user: str = "me") -> dict:
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(chat, "_conversations", {})
-    monkeypatch.setattr(chat, "_seen", {})
     monkeypatch.delenv("APP_PASSWORD", raising=False)
     with TestClient(app) as c:
         yield c

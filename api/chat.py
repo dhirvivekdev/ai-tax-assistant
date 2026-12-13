@@ -6,9 +6,11 @@ REPL and add one thing the page needs: each reply comes back with the raw engine
 results produced during that turn. The page draws its results panel from those, so
 every figure in the panel is the engine's own, never the model's text.
 
-Conversation history is kept in memory (it holds SDK message objects and is only
-useful while the server runs). The collected profile is persisted to SQLite, so after
-a restart a session resumes from its saved details, like `python -m assistant.conversation <id>`.
+Conversation history lives in the state store (api/state.py): memory, or Redis shared
+by every copy of the app. The system prompt is not stored with it but added on each
+load, so a deploy that changes the prompt also applies to chats already under way. The
+collected profile is saved in the database, so if the history is lost (restart, Redis
+wiped, chat expired) the session resumes from its saved details.
 """
 
 from __future__ import annotations
@@ -16,7 +18,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import threading
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
@@ -33,16 +34,14 @@ from assistant.conversation import (
 )
 from engine import TaxProfile
 
-from . import db
+from . import db, state
 from .security import limit_messages
 from .uploads import read_form16
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
-_conversations: dict[str, list[Any]] = {}
-_locks: dict[str, threading.Lock] = {}
-_seen: dict[str, dict[str, Any]] = {}   # the profile the model last knew, per session
-_registry_lock = threading.Lock()
+BUSY = ("This chat is still answering your previous message. Wait for that reply, "
+        "then send this again.")
 
 
 def llm_client() -> Any:
@@ -63,8 +62,7 @@ def info() -> dict:
 @router.post("/sessions")
 def start_chat() -> dict:
     session_id = db.create_session()
-    with _registry_lock:
-        _conversations[session_id] = new_conversation()
+    state.current().save_chat(session_id, [], None)
     return {"session_id": session_id}
 
 
@@ -91,18 +89,18 @@ def _require_session(session_id: str) -> dict:
     return session
 
 
-def _history(session_id: str, session: dict) -> tuple[list[Any], threading.Lock]:
-    """This session's history and lock, rebuilt from the saved profile if the server
-    restarted since the chat began."""
-    with _registry_lock:
-        if session_id not in _conversations:
-            messages = new_conversation()
-            if session["profile"]:
-                messages.append({"role": "user", "content": f"Resuming. My saved details: {json.dumps(session['profile'])}"})
-                _seen[session_id] = _normal(session["profile"])
-            _conversations[session_id] = messages
-        lock = _locks.setdefault(session_id, threading.Lock())
-        return _conversations[session_id], lock
+def _history(session_id: str, session: dict, store: state.State) -> tuple[list[Any], dict[str, Any] | None]:
+    """(messages starting with the system prompt, profile the model last saw). Rebuilt
+    from the saved profile when the stored history is gone."""
+    messages = new_conversation()
+    stored = store.load_chat(session_id)
+    if stored is not None:
+        history, seen = stored
+        return messages + history, seen
+    if session["profile"]:
+        messages.append({"role": "user", "content": f"Resuming. My saved details: {json.dumps(session['profile'])}"})
+        return messages, _normal(session["profile"])
+    return messages, None
 
 
 def _normal(profile: dict[str, Any]) -> dict[str, Any]:
@@ -111,8 +109,21 @@ def _normal(profile: dict[str, Any]) -> dict[str, Any]:
 
 
 def _turn(session_id: str, user_message: dict[str, str]) -> dict:
+    _require_session(session_id)
+    store = state.current()
+    try:
+        # One turn at a time per chat, across every copy of the app, or the history
+        # interleaves. Read everything only once the lock is held: the previous turn
+        # may have just changed it.
+        with store.lock(session_id):
+            return _locked_turn(session_id, user_message, store)
+    except state.ChatBusy:
+        raise HTTPException(status_code=409, detail=BUSY) from None
+
+
+def _locked_turn(session_id: str, user_message: dict[str, str], store: state.State) -> dict:
     session = _require_session(session_id)
-    messages, lock = _history(session_id, session)
+    messages, seen = _history(session_id, session, store)
     results: list[dict[str, Any]] = []
 
     def persist(name: str, arguments: dict[str, Any], result: dict[str, Any]) -> None:
@@ -126,25 +137,22 @@ def _turn(session_id: str, user_message: dict[str, str]) -> dict:
                                   regime=arguments.get("regime"))
         results.append(entry)
 
-    with lock:   # one turn at a time per chat, or the history interleaves
-        start = len(messages)
-        # The details form on the page can change the saved profile between messages.
-        # If the model has not seen the current version, tell it before the user's message.
-        saved = session["profile"]
-        if saved and _normal(saved) != _seen.get(session_id):
-            messages.append({"role": "user", "content": (
-                "I have updated my details in the form. Use exactly these from now on: "
-                + json.dumps(_normal(saved)))})
-        messages.append(user_message)
-        try:
-            run_turn(messages, client=llm_client(), on_tool=persist)
-        except Exception as exc:
-            del messages[start:]   # leave the history as it was, so the user can retry
-            raise HTTPException(status_code=502, detail=_explain(exc)) from exc
-        latest = db.get_session(session_id)["profile"]
-        if latest:
-            _seen[session_id] = _normal(latest)
-        return {"reply": message_text(messages[-1]), "results": results}
+    # The details form on the page can change the saved profile between messages.
+    # If the model has not seen the current version, tell it before the user's message.
+    saved = session["profile"]
+    if saved and _normal(saved) != seen:
+        messages.append({"role": "user", "content": (
+            "I have updated my details in the form. Use exactly these from now on: "
+            + json.dumps(_normal(saved)))})
+    messages.append(user_message)
+    try:
+        run_turn(messages, client=llm_client(), on_tool=persist)
+    except Exception as exc:
+        # Nothing is saved, so the stored history stays as it was and the user can retry.
+        raise HTTPException(status_code=502, detail=_explain(exc)) from exc
+    latest = db.get_session(session_id)["profile"]
+    store.save_chat(session_id, messages[1:], _normal(latest) if latest else seen)
+    return {"reply": message_text(messages[-1]), "results": results}
 
 
 def _explain(exc: Exception) -> str:

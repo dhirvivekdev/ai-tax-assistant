@@ -13,6 +13,7 @@ Then open http://127.0.0.1:8000 for the chat page, or /docs for the interactive 
 
 from __future__ import annotations
 
+import socket
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
@@ -76,7 +77,9 @@ def home() -> FileResponse:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "assessment_year": "2026-27"}
+    # `instance` names the copy of the app that answered (in Docker, its container ID),
+    # so you can watch the load balancer spread requests across copies.
+    return {"status": "ok", "assessment_year": "2026-27", "instance": socket.gethostname()}
 
 
 # ------------------------------- audit trail -------------------------------- #
