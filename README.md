@@ -1,5 +1,7 @@
 # AI Tax Filing Assistant 🇮🇳
 
+[![CI](https://github.com/dhirvivekdev/ai-tax-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/dhirvivekdev/ai-tax-assistant/actions/workflows/ci.yml)
+
 A conversational assistant that helps Indian taxpayers understand their income tax,
 compare the **old vs new regime**, find applicable deductions, and prepare for filing —
 through a natural chat interface backed by a **deterministic, auditable tax engine**.
