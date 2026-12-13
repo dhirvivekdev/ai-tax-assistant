@@ -144,7 +144,19 @@ jobs:
           # Pasting on Windows can add carriage returns, which make the key unreadable.
           printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keygen -l -f ~/.ssh/deploy_key
+          # Describe the shape of what was pasted (never the key itself) so a bad paste is easy to spot.
+          first=$(head -n 1 ~/.ssh/deploy_key)
+          echo "The secret has $(grep -c . ~/.ssh/deploy_key) non-empty lines (a correct key has 7)."
+          case "$first" in
+            "-----BEGIN OPENSSH PRIVATE KEY-----") echo "It starts with the right header." ;;
+            ssh-ed25519*) echo "::error::This is the PUBLIC key (taxesmadeeasy_ci.pub). Paste the file without .pub."; exit 1 ;;
+            "") echo "::error::The first line is empty. Remove blank lines before the BEGIN header."; exit 1 ;;
+            *) echo "::error::It does not start with -----BEGIN OPENSSH PRIVATE KEY-----. Something else was pasted."; exit 1 ;;
+          esac
+          grep -q -- "-----END OPENSSH PRIVATE KEY-----" ~/.ssh/deploy_key \
+            || { echo "::error::The END line is missing. The paste was cut short."; exit 1; }
+          ssh-keygen -l -f ~/.ssh/deploy_key \
+            || { echo "::error::The header and footer look right but the middle is damaged. Copy the whole file again."; exit 1; }
       - name: Load the server's identity (DEPLOY_KNOWN_HOSTS)
         if: steps.secrets.outputs.ready == 'true'
         env:
