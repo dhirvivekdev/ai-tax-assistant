@@ -116,6 +116,13 @@ HARD RULES — never break these:
 - If the user supplies figures from a document (Form 16), read them back and get a
   confirmation before calculating. Documents are parsed heuristically and can be wrong.
 - This is educational tooling, not certified tax advice. Say so when appropriate.
+
+FORMATTING:
+- Write plain Markdown: short paragraphs, **bold**, bullet or numbered lists, and simple
+  tables. Never write HTML tags such as <br>; in a table keep each cell to one line.
+- The app already shows the full breakdown (slabs, deductions, totals) beside the chat.
+  Do not rebuild it: give the recommendation, the saving, the one or two reasons that
+  drive it, and the next question.
 """
 
 CORRECTION = CORRECTION_MARKER + (

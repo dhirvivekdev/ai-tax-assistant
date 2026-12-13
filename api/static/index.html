@@ -231,11 +231,14 @@ const dateStr = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN",
 const regimeName = (r) => r === "old" ? "Old regime" : "New regime";
 
 // A small Markdown subset for the assistant's replies. The text is escaped first, so
-// no HTML from the model is ever rendered.
+// no HTML from the model is ever rendered. The one exception is a line break: models
+// often write <br> inside table cells, and after escaping it is turned back into a
+// fixed <br> (no attributes, nothing else of the model's text passes through).
 function md(text) {
   const lines = esc(text).split(/\r?\n/);
   const out = [];
   const inline = (s) => s
+    .replace(/&lt;br\s*\/?&gt;/gi, "<br>")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");

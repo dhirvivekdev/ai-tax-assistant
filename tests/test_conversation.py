@@ -228,6 +228,26 @@ def test_model_is_offered_the_hra_inputs():
         assert field in salary["description"] and field in SYSTEM_PROMPT
 
 
+def test_prompt_asks_for_markdown_without_html():
+    # A reply once filled table cells with "<br>", which the page shows as text, and
+    # rebuilt the whole breakdown the side panel already shows.
+    assert "Never write HTML tags" in SYSTEM_PROMPT
+    assert "Do not rebuild it" in SYSTEM_PROMPT
+
+
+def test_page_turns_only_a_bare_br_back_into_a_line_break():
+    # The page escapes the model's text, then restores <br> alone. The pattern must not
+    # let attributes through (an escaped "<br onload=...>" stays text).
+    import re
+    from pathlib import Path
+    page = Path(__file__).parents[1].joinpath("api", "static", "index.html").read_text("utf-8")
+    assert r'.replace(/&lt;br\s*\/?&gt;/gi, "<br>")' in page
+    pattern = re.compile(r"&lt;br\s*/?&gt;", re.I)
+    assert pattern.fullmatch("&lt;br&gt;") and pattern.fullmatch("&lt;BR /&gt;")
+    assert not pattern.search("&lt;br onload=alert(1)&gt;")
+    assert not pattern.search("&amp;lt;br&amp;gt;")
+
+
 def test_hra_example_from_a_user_gets_an_exemption():
     # 18L salary = 14L basic + 4L HRA, rent 30k/month in Mumbai, 80C 1.5L.
     profile = {"salary": {"basic_salary": 1400000, "hra_received": 400000,
