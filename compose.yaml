@@ -1,14 +1,80 @@
 # Docker Compose: describes the whole system (every container, how they connect, what
 # storage they keep) in one file, so `docker compose up` starts all of it.
 #
-# Phase 2: three services.
+#   your browser ──► proxy (Caddy, port 8000) ──┬──► app copy 1 ──┐
+#                                               └──► app copy 2 ──┼──► db (PostgreSQL)
+#                                                                 └──► redis
+#
+#   proxy    the front door and load balancer: hands each request to one app copy.
+#   app      the web app, run as TWO identical copies (replicas). Neither keeps anything
+#            of its own: chats and limits are in Redis, saved data in PostgreSQL.
+#   redis    fast shared memory for short-lived state: chat history, message counts.
 #   db       PostgreSQL, the database. Keeps its files in the `pgdata` volume.
 #   migrate  runs once at start-up: brings the database's tables up to date, then exits.
-#   app      the web app. Starts only after the database is healthy and migrate is done.
 #
+# Only the proxy is reachable from your PC's browser. The app copies, Redis and the
+# database sit on Compose's private network (they find each other by service name).
 # ${POSTGRES_PASSWORD} is filled in from your .env file (Compose reads it automatically).
 
+# Settings shared by several services. Keys starting with x- are ignored by Compose;
+# &database names this block so services can reuse it below with *database.
+x-database: &database
+  DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD}@db:5432/tax
+
 services:
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "8000:80"                 # YOUR PC's port 8000 -> Caddy's port 80
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro   # its configuration (read-only)
+      - caddydata:/data           # certificates live here from phase 4 on
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  app:
+    build: .                      # build the image from ./Dockerfile
+    image: taxesmadeeasy-app      # name the result, so it's easy to find
+    deploy:
+      replicas: 2                 # run two identical copies
+    # No `ports:`: the copies are reached only through the proxy. (Two copies could not
+    # both claim port 8000 on your PC anyway.)
+    env_file: .env                # LLM_API_KEY etc. are read from your .env at start-up,
+                                  # never copied into the image
+    environment:
+      <<: *database               # same DATABASE_URL as migrate ("db" is the db
+                                  # container's name on Compose's private network)
+      AUTO_MIGRATE: "false"       # the migrate service already did it
+      REDIS_URL: redis://redis:6379/0
+      # Trust the X-Forwarded-For header that says who the real visitor is. Safe only
+      # because nothing but the proxy can reach the app; the message limits rely on it.
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped       # if a copy crashes, Docker starts it again
+
+  redis:
+    image: redis:8-alpine
+    # Keep nothing on disk (--save "" and no append-only file): everything in Redis can
+    # be rebuilt, and chat histories are personal data we'd rather not keep. Cap its
+    # memory; when full it drops the keys closest to expiring.
+    command: ["redis-server", "--save", "", "--appendonly", "no",
+              "--maxmemory", "64mb", "--maxmemory-policy", "volatile-ttl"]
+    ports:
+      - "127.0.0.1:6379:6379"     # for tests and redis-cli on your PC only
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]   # answers PONG when ready
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   db:
     image: postgres:17-alpine     # official PostgreSQL 17 on tiny Alpine Linux
     environment:
@@ -33,33 +99,12 @@ services:
   migrate:
     image: taxesmadeeasy-app      # the same image as the app, built by the app service
     command: ["alembic", "upgrade", "head"]
-    environment: &database
-      DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD}@db:5432/tax
+    environment: *database
     depends_on:
       db:
         condition: service_healthy
     restart: "no"                 # a one-off job: run, exit, don't come back
 
-  app:
-    build: .                      # build the image from ./Dockerfile
-    image: taxesmadeeasy-app      # name the result, so it's easy to find
-    ports:
-      - "8000:8000"               # YOUR PC's port 8000 -> the container's port 8000
-    env_file: .env                # LLM_API_KEY etc. are read from your .env at start-up,
-                                  # never copied into the image
-    environment:
-      <<: *database               # same DATABASE_URL as migrate ("db" is the db
-                                  # container's name on Compose's private network)
-      AUTO_MIGRATE: "false"       # the migrate service already did it
-    volumes:
-      - appdata:/data             # kept for the SQLite fallback
-    depends_on:
-      db:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    restart: unless-stopped       # if the app crashes, Docker starts it again
-
 volumes:
-  appdata:                        # storage managed by Docker; survives rebuilds
-  pgdata:
+  pgdata:                         # storage managed by Docker; survives rebuilds
+  caddydata:

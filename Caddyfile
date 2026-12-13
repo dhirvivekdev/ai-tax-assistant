@@ -1,0 +1,25 @@
+# Caddy: the web server at the front door. Every request from a browser arrives here
+# first and is passed on ("reverse proxied") to one of the app copies.
+#
+# Locally it speaks plain HTTP on port 80 (published as localhost:8000). In phase 4 the
+# site address becomes taxesmadeeasy.in and Caddy fetches an HTTPS certificate by itself.
+
+:80 {
+	reverse_proxy {
+		# Where the app copies are: ask Docker's DNS for every address of the service
+		# "app" (one per copy) and re-ask every 5 s, so copies that are added, removed
+		# or restarted with a new address are picked up without restarting Caddy.
+		dynamic a app 8000 {
+			refresh 5s
+		}
+
+		# Take turns: request 1 to copy A, request 2 to copy B, and so on.
+		lb_policy round_robin
+
+		# If a copy can't be reached (crashed, restarting), try another one for up to
+		# 5 s instead of showing the visitor an error...
+		lb_try_duration 5s
+		# ...and skip the failed copy for the next 30 s ("passive health checking").
+		fail_duration 30s
+	}
+}

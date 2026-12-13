@@ -80,7 +80,9 @@ Three layers, strictly separated:
 2. **API + persistence** (`api/`) — FastAPI exposes the engine over HTTP. The database
    (PostgreSQL in Docker, a SQLite file otherwise) stores each session's inputs and an
    append-only **audit trail**: every engine calculation with its inputs, outputs and a
-   fingerprint of the exact rules file that produced it.
+   fingerprint of the exact rules file that produced it. Chat history and message
+   limits live in Redis when `REDIS_URL` is set, so several copies of the app can run
+   side by side (see *Run in Docker*).
 3. **Conversation layer** (`assistant/`) — a tool-calling LLM collects inputs through chat
    and calls the engine. It uses an **OpenAI-compatible** endpoint, so a free Llama (local
    via Ollama, or hosted on Groq's free tier) drives it during development; the provider is
@@ -162,24 +164,41 @@ are passed to the model with the next message.
 
 ### Run in Docker
 
-The app plus a PostgreSQL database, each in its own Linux container, whatever your own
-machine runs. Needs Docker Desktop (Windows: with WSL 2), and `POSTGRES_PASSWORD` in
-`.env` (see [.env.example](.env.example)).
+The whole system, each part in its own Linux container, whatever your own machine
+runs. Needs Docker Desktop (Windows: with WSL 2), and `POSTGRES_PASSWORD` in `.env`
+(see [.env.example](.env.example)).
+
+```
+browser ──► proxy (Caddy, :8000) ──┬──► app copy 1 ──┐
+                                   └──► app copy 2 ──┼──► db (PostgreSQL)
+                                                     └──► redis
+```
 
 ```bash
 docker compose up --build -d      # build the image and start everything in the background
 # open http://localhost:8000
-docker compose logs -f app        # follow the server's output
+docker compose logs -f app        # follow both app copies' output
 docker compose exec db psql -U tax -d tax    # look inside the database
+docker compose exec redis redis-cli          # look inside Redis
 docker compose down               # stop and remove the containers (data is kept)
 ```
 
 - [Dockerfile](Dockerfile) is the recipe for the image; every step is commented.
 - [.dockerignore](.dockerignore) keeps `.env`, the virtualenv and local data out of it.
-- [compose.yaml](compose.yaml) runs three services, in order: `db` (PostgreSQL 17, data
-  in the `pgdata` volume), `migrate` (runs `alembic upgrade head` once, then exits) and
-  `app` (port 8000, settings from `.env` passed in at start-up, never stored in the
-  image). Each waits for the one before it. `docker compose down -v` deletes the data.
+- [compose.yaml](compose.yaml) runs, in start-up order: `db` (PostgreSQL 17, data in the
+  `pgdata` volume) and `redis`; `migrate` (runs `alembic upgrade head` once, then exits);
+  **two copies** of `app` (settings from `.env` passed in at start-up, never stored in
+  the image); and `proxy`, the only part your browser can reach.
+  `docker compose down -v` deletes the data.
+- [Caddyfile](Caddyfile) configures the proxy: it hands requests to the app copies in
+  turn, and if one is down it retries on another and skips the dead one for 30 s.
+- The app is **stateless**: no copy keeps anything of its own. Chat history and message
+  counts are in Redis ([api/state.py](api/state.py)), lasting data in PostgreSQL, so
+  any copy can answer any request. Redis keeps nothing on disk; if it is wiped, chats
+  resume from their saved profile. Each chat's history expires after a day idle.
+- Two messages to the same chat at once are answered one after the other (a lock in
+  Redis); one still waiting after two minutes gets a "still answering" reply.
+- See the load balancing: `curl localhost:8000/health` names the copy that answered.
 - The app runs as an unprivileged user, and Docker checks `/health` every 30 seconds.
 
 **Changing the database tables.** Edit [api/tables.py](api/tables.py), then generate a
@@ -306,10 +325,13 @@ ai-tax-assistant/
 │   ├── uploads.py             # Form 16 upload checks, shared by both endpoints
 │   ├── security.py            # optional site password, AI message limits
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
+│   ├── state.py               # chat history, locks, limits: memory or Redis
 │   ├── tables.py              # database tables (SQLAlchemy)
 │   └── db.py                  # sessions + audit trail; PostgreSQL or SQLite
 ├── migrations/                # Alembic: one file per schema change
 ├── alembic.ini
+├── compose.yaml, Dockerfile   # the containers (see Run in Docker)
+├── Caddyfile                  # the proxy / load balancer
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine
@@ -326,7 +348,8 @@ ai-tax-assistant/
     ├── test_api.py            # endpoints, upload
     ├── test_chat_api.py       # web chat endpoints, with a fake model
     ├── test_security.py       # site password and AI message limits
-    └── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
+    ├── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
+    └── test_state.py          # chat state, locks, shared limits (memory + Redis)
 ```
 
 ## Build status
@@ -340,8 +363,9 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 199 passing** (210 when the database tests also run against PostgreSQL;
-see the top of [tests/test_db.py](tests/test_db.py)). Run `pytest -q`.
+**Test suite: 217 passing** (235 when the storage tests also run against real
+PostgreSQL and Redis; see the top of [tests/test_db.py](tests/test_db.py) and
+[tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 
 ### Known limits
 - Smaller models (such as `gpt-oss-20b`) misquote figures more often. The guard catches

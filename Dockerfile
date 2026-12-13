@@ -38,9 +38,10 @@ COPY migrations/ migrations/
 
 # 5. Install the app and its libraries. The cache mount keeps pip's download cache
 #    between builds (outside the image), so rebuilding after a code change doesn't
-#    download FastAPI and friends again. "postgres" adds the PostgreSQL driver.
+#    download FastAPI and friends again. "postgres" adds the PostgreSQL driver and
+#    "redis" the Redis client.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install ".[api,assistant,parsing,postgres]"
+    pip install ".[api,assistant,parsing,postgres,redis]"
 
 # 6. Never run a server as root. If someone ever broke into the app, they'd be an
 #    ordinary user who can only write to /data, not the whole system.
