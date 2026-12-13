@@ -130,7 +130,7 @@ _PROFILE_SCHEMA["properties"].pop("assessment_year", None)
 # One line per group, so the model knows each is an object of components (without
 # them it once sent "salary": 1800000). All amounts are annual, in rupees.
 _GROUP_HINTS = {
-    "salary": "Object of annual salary components in rupees, e.g. {\"basic_salary\": 900000, \"hra_received\": 400000}",
+    "salary": "Object of annual salary components in rupees, with rent and city for the HRA exemption, e.g. {\"basic_salary\": 1400000, \"hra_received\": 400000, \"rent_paid_annual\": 360000, \"lives_in_metro\": true}",
     "house_property": "Object: self-occupied home-loan interest for the year",
     "other_income": "Object: interest and other income for the year",
     "deductions": "Object: amounts invested or paid under each section; the engine applies the caps",

@@ -17,7 +17,8 @@ guarantees every number originates in the engine.
 import json
 from types import SimpleNamespace
 
-from assistant.conversation import run_turn
+from assistant.conversation import SYSTEM_PROMPT, run_turn
+from assistant.tools import run_tool
 
 
 # --- fakes mimicking the OpenAI chat-completions response shape ------------- #
@@ -215,6 +216,27 @@ def test_tool_schemas_stay_small():
     assert len(json.dumps(OPENAI_TOOL_SCHEMAS)) < 18000
     assert "assessment_year" not in _PROFILE_SCHEMA["properties"]
     assert "title" not in json.dumps(_PROFILE_SCHEMA)
+
+
+def test_model_is_offered_the_hra_inputs():
+    # A model once told a user "the tool doesn't accept rent or city". It does; keep
+    # these fields in the schema the model sees, and named in the prompt.
+    from assistant.tools import _PROFILE_SCHEMA
+    salary = _PROFILE_SCHEMA["properties"]["salary"]
+    assert {"hra_received", "rent_paid_annual", "lives_in_metro"} <= set(salary["properties"])
+    for field in ("rent_paid_annual", "lives_in_metro"):
+        assert field in salary["description"] and field in SYSTEM_PROMPT
+
+
+def test_hra_example_from_a_user_gets_an_exemption():
+    # 18L salary = 14L basic + 4L HRA, rent 30k/month in Mumbai, 80C 1.5L.
+    profile = {"salary": {"basic_salary": 1400000, "hra_received": 400000,
+                          "rent_paid_annual": 360000, "lives_in_metro": True},
+               "deductions": {"section_80c": 150000}}
+    with_hra = run_tool("calculate_tax", {"profile": profile, "regime": "old"})
+    no_rent = run_tool("calculate_tax", {"profile": {**profile, "salary": {
+        **profile["salary"], "rent_paid_annual": 0}}, "regime": "old"})
+    assert with_hra["total_tax"] < no_rent["total_tax"]
 
 
 # Groq validates the model's tool call itself and answers a bad one with a 400. The
