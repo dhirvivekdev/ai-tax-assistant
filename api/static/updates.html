@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tax updates · AI Tax Assistant</title>
+<style>
+  :root { --bg: #f5f4ef; --surface: #fff; --ink: #1c1c1a; --ink-2: #4a4945; --muted: #77756e; --line: #e5e2d9; --accent: #0f6b5c; --accent-soft: #e2f0ec;
+          --warn: #8a5a00; --warn-soft: #fbf0d9;
+          font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  a { color: var(--accent); }
+  .back { font-size: 14px; }
+  h1 { font-size: 26px; margin: 14px 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+  .short { background: var(--accent-soft); border-radius: 12px; padding: 12px 16px; font-size: 15px; }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; margin: 14px 0; }
+  .item.soon { border-color: var(--warn); box-shadow: inset 4px 0 0 var(--warn); }
+  .item h2 { font-size: 17px; margin: 4px 0 6px; line-height: 1.35; }
+  .item p { margin: 6px 0; font-size: 15px; color: var(--ink-2); }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .cat { font-weight: 600; text-transform: uppercase; letter-spacing: .05em; font-size: 11px; color: var(--accent); }
+  .upcoming { background: var(--warn-soft); color: var(--warn); font-weight: 600; border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  .foot { font-size: 13px !important; }
+  .badge { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; margin-top: 4px; }
+  .badge.ok { background: var(--accent-soft); color: var(--accent); }
+  .badge.rep { background: #eeece6; color: var(--ink-2); }
+  .checked { color: var(--muted); font-size: 12px; }
+  h3 { font-size: 16px; margin: 30px 0 6px; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Back to the assistant</a>
+  <h1>Tax updates</h1>
+  <p class="sub">New laws, forms, deadlines and Budget changes · last checked {{LAST_CHECKED}}</p>
+
+  <p class="short"><b>Which year does the calculator use?</b> The assistant calculates tax for
+  <b>AY 2026-27</b>, that is income earned from April 2025 to March 2026, under the Income-tax
+  Act, 1961. Changes below that apply to later years are here for information; they are not in
+  the calculation.</p>
+
+  <p>Each entry links to the official place to read it. <b>Checked</b> means it was read on that
+  official page. <b>Reported</b> means several tax publications report it the same way, but it
+  could not be read on the official site; confirm it at the link before you act on it. This is an
+  educational project, not tax advice.</p>
+
+  {{UPDATES}}
+
+  <h3>Where to look yourself</h3>
+  <ul>
+    {{SITES}}
+  </ul>
+</main>
+</body>
+</html>

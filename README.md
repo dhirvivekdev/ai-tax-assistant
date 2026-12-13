@@ -370,6 +370,8 @@ ai-tax-assistant/
 │   ├── retention.py           # deletes data past its retention period
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
 │   ├── static/privacy.html    # the privacy notice (served at /privacy)
+│   ├── tax_updates.py         # entries for /updates: new laws, forms, deadlines, each with an official link
+│   ├── static/updates.html    # the tax updates page around those entries
 │   ├── state.py               # chat history, locks, limits: memory or Redis
 │   ├── tables.py              # database tables (SQLAlchemy)
 │   └── db.py                  # sessions + audit trail; PostgreSQL or SQLite
@@ -396,6 +398,7 @@ ai-tax-assistant/
     ├── test_chat_api.py       # web chat endpoints, with a fake model
     ├── test_security.py       # site password and AI message limits
     ├── test_accounts.py       # sign-in, private sessions, data rights, retention
+    ├── test_tax_updates.py    # every update has an official https link and a checked date
     ├── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
     └── test_state.py          # chat state, locks, shared limits (memory + Redis)
 ```
@@ -411,7 +414,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 256 passing** (more when the storage and account tests also run against
+**Test suite: 276 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 

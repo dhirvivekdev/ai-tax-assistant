@@ -35,7 +35,8 @@
 
   /* account: sign-in button, or the signed-in user's menu */
   #account { position: relative; display: flex; }
-  #account a.ghost { text-decoration: none; color: inherit; }
+  a.ghost { text-decoration: none; color: inherit; }
+  @media (max-width: 600px) { #updatesLink { display: none; } }   /* phones: the link under the header is enough */
   .me-btn { display: inline-flex; align-items: center; gap: 8px; }
   .initial { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
   .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(28,28,26,.12); padding: 6px; }
@@ -212,10 +213,11 @@
   </div>
   <span class="spacer"></span>
   <span class="pill" title="The AI model handling the conversation"><span class="dot" id="modelDot"></span><span id="model">Connecting…</span></span>
+  <a class="ghost" id="updatesLink" href="/updates" title="New laws, forms and deadlines, with official links">Tax updates</a>
   <button class="ghost" id="newChat" type="button">New chat</button>
   <div id="account"></div>
 </header>
-<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored. <a href="/privacy">Privacy notice</a></div>
+<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored. <a href="/privacy">Privacy notice</a> · <a href="/updates">Tax updates</a></div>
 <nav id="tabs" aria-label="Views">
   <button type="button" data-view="chat" class="on" aria-pressed="true">Chat</button>
   <button type="button" data-view="panel" aria-pressed="false">Your tax <span class="badge" id="badge" hidden></span></button>

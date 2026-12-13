@@ -98,6 +98,20 @@ def privacy() -> HTMLResponse:
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/updates", include_in_schema=False)
+def updates() -> HTMLResponse:
+    """Tax news with official links. The entries are data in api/tax_updates.py, checked by
+    tests, so the page cannot show an entry without a source and a date."""
+    from datetime import datetime, timedelta, timezone
+    from . import tax_updates
+    today_in_india = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    page = (STATIC_DIR / "updates.html").read_text("utf-8")
+    page = (page.replace("{{LAST_CHECKED}}", tax_updates.day_label(tax_updates.last_checked()))
+                .replace("{{SITES}}", tax_updates.render_sites())
+                .replace("{{UPDATES}}", tax_updates.render(today_in_india)))
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
 def _contact_html(contact: str) -> str:
     from html import escape
     if "@" in contact and " " not in contact:
