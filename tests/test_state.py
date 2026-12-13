@@ -63,6 +63,32 @@ def test_a_second_copy_sees_the_first_copys_chat(make_store):
     assert make_store().load_chat("s1") == ([{"role": "user", "content": "hi"}], None)
 
 
+def test_a_chat_can_be_deleted(make_store):
+    make_store().save_chat("s1", [{"role": "user", "content": "hi"}], None)
+    make_store().delete_chat("s1")
+    assert make_store().load_chat("s1") is None
+
+
+def test_a_value_can_be_taken_only_once_from_any_copy(make_store):
+    # A sign-in attempt is stored by the copy that sent the user to Google and used by
+    # whichever copy receives them back.
+    make_store().put("oauth:abc", "secret", 60)
+    assert make_store().take("oauth:abc") == "secret"
+    assert make_store().take("oauth:abc") is None
+
+
+def test_values_expire(make_store, monkeypatch):
+    store = make_store()
+    store.put("oauth:old", "x", 1)
+    if isinstance(store, state.MemoryState):
+        real = time.time
+        monkeypatch.setattr(state.time, "time", lambda: real() + 2)
+    else:
+        store.r.pexpire("value:oauth:old", 1)
+        time.sleep(0.01)
+    assert store.take("oauth:old") is None
+
+
 def test_redis_chats_expire(monkeypatch):
     client = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setenv("CHAT_TTL_SECONDS", "600")

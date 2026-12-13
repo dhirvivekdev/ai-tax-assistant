@@ -66,6 +66,15 @@ class State(Protocol):
         Returns (None, now) when counted, or (index of the first full window, time of
         its oldest message) when refused; a refused message is counted nowhere."""
 
+    def delete_chat(self, session_id: str) -> None:
+        """Forget a chat's history (erasure)."""
+
+    def put(self, key: str, value: str, ttl_seconds: int) -> None:
+        """Keep a short-lived value, such as a sign-in attempt."""
+
+    def take(self, key: str) -> str | None:
+        """Read a value and delete it in one step, so it can be used only once."""
+
 
 def _ttl() -> int:
     try:
@@ -84,6 +93,7 @@ class MemoryState:
         self._chats: dict[str, str] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._windows: dict[str, deque[float]] = {}
+        self._values: dict[str, tuple[str, float]] = {}
         self._guard = threading.Lock()
 
     def load_chat(self, session_id: str):
@@ -95,6 +105,18 @@ class MemoryState:
 
     def save_chat(self, session_id, history, seen) -> None:
         self._chats[session_id] = json.dumps({"messages": history, "seen": seen})
+
+    def delete_chat(self, session_id: str) -> None:
+        self._chats.pop(session_id, None)
+
+    def put(self, key: str, value: str, ttl_seconds: int) -> None:
+        with self._guard:
+            self._values[key] = (value, time.time() + ttl_seconds)
+
+    def take(self, key: str) -> str | None:
+        with self._guard:
+            value, expires = self._values.pop(key, (None, 0.0))
+        return value if expires > time.time() else None
 
     @contextmanager
     def lock(self, session_id: str) -> Iterator[None]:
@@ -128,6 +150,7 @@ class RedisState:
         chat:<session id>        JSON {"messages": [...], "seen": {...}}
         chat:<session id>:lock   a random token while a turn runs
         limit:<window name>      a sorted set: one member per message, scored by time
+        value:<key>              short-lived values, e.g. a sign-in attempt (put / take)
     """
 
     def __init__(self, client: Any, lock_wait: float = LOCK_WAIT_SECONDS) -> None:
@@ -144,6 +167,17 @@ class RedisState:
     def save_chat(self, session_id, history, seen) -> None:
         # ex= sets the expiry; saving again after each message restarts the clock.
         self.r.set(f"chat:{session_id}", json.dumps({"messages": history, "seen": seen}), ex=_ttl())
+
+    def delete_chat(self, session_id: str) -> None:
+        self.r.delete(f"chat:{session_id}")
+
+    def put(self, key: str, value: str, ttl_seconds: int) -> None:
+        self.r.set(f"value:{key}", value, ex=ttl_seconds)
+
+    def take(self, key: str) -> str | None:
+        # GETDEL reads and deletes as one command: two requests racing with the same
+        # key cannot both get the value.
+        return self.r.getdel(f"value:{key}")
 
     @contextmanager
     def lock(self, session_id: str) -> Iterator[None]:

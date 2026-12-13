@@ -29,11 +29,14 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Iterator
 
-from sqlalchemy import create_engine, event, select
+import secrets
+from datetime import timedelta
+
+from sqlalchemy import create_engine, delete, event, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from .tables import Calculation, ChatSession
+from .tables import Calculation, ChatSession, LoginSession, User, utc_now
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -125,9 +128,9 @@ def _iso(value: datetime) -> str:
     return value.isoformat()
 
 
-def create_session() -> str:
+def create_session(user_id: str | None = None) -> str:
     with _session() as s:
-        row = ChatSession(profile={})
+        row = ChatSession(profile={}, user_id=user_id)
         s.add(row)
         s.flush()          # sends the INSERT now, so the generated id is known
         return row.id
@@ -140,6 +143,7 @@ def get_session(session_id: str) -> dict | None:
             return None
         return {
             "id": row.id,
+            "user_id": row.user_id,
             "created_at": _iso(row.created_at),
             "updated_at": _iso(row.updated_at),
             "profile": _roundtrip(row.profile or {}),
@@ -224,3 +228,123 @@ def calculations_for(session_id: str) -> list[dict[str, Any]]:
              "rules_version": r.rules_version, "app_version": r.app_version}
             for r in rows
         ]
+
+
+# --------------------------------- accounts ---------------------------------- #
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def upsert_google_user(google_sub: str, email: str) -> str:
+    """The user for this Google account, created on first sign-in. Returns its id."""
+    with _session() as s:
+        user = s.scalar(select(User).where(User.google_sub == google_sub))
+        if user is None:
+            user = User(google_sub=google_sub, email=email)
+            s.add(user)
+        else:
+            user.email = email                 # it may have changed at Google
+            user.last_seen_at = utc_now()
+        s.flush()
+        return user.id
+
+
+def create_login(user_id: str, days: int) -> str:
+    """Start a signed-in browser session. Returns the token for the cookie; only its
+    hash is stored. 32 random bytes cannot be guessed."""
+    token = secrets.token_urlsafe(32)
+    with _session() as s:
+        s.add(LoginSession(token_hash=_hash(token), user_id=user_id,
+                           expires_at=utc_now() + timedelta(days=days)))
+    return token
+
+
+def user_for_token(token: str | None) -> dict[str, str] | None:
+    """The signed-in user for a cookie token, or None if it is unknown or expired.
+
+    Comparisons with the clock happen in SQL, so they work the same on SQLite (which
+    hands times back without a time zone) and PostgreSQL."""
+    if not token:
+        return None
+    now = utc_now()
+    with _session() as s:
+        row = s.execute(
+            select(User.id, User.email).join(LoginSession, LoginSession.user_id == User.id)
+            .where(LoginSession.token_hash == _hash(token), LoginSession.expires_at > now)
+        ).first()
+        if row is None:
+            return None
+        # "Last seen" at day precision: one write a day per user, not one per request.
+        s.execute(update(User).where(User.id == row.id, User.last_seen_at < now - timedelta(days=1))
+                  .values(last_seen_at=now))
+        return {"id": row.id, "email": row.email}
+
+
+def end_login(token: str | None) -> None:
+    if token:
+        with _session() as s:
+            s.execute(delete(LoginSession).where(LoginSession.token_hash == _hash(token)))
+
+
+def export_user(user_id: str) -> dict[str, Any]:
+    """Everything stored about a user, for the "download my data" right."""
+    with _session() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            return {}
+        sessions = s.scalars(select(ChatSession).where(ChatSession.user_id == user_id)
+                             .order_by(ChatSession.created_at)).all()
+        ids = [row.id for row in sessions]
+        logins = s.scalars(select(LoginSession).where(LoginSession.user_id == user_id)).all()
+        account = {"email": user.email, "google_account_id": user.google_sub,
+                   "created_at": _iso(user.created_at), "last_seen_at": _iso(user.last_seen_at),
+                   "signed_in_browsers": [{"since": _iso(l.created_at), "until": _iso(l.expires_at)}
+                                          for l in logins]}
+        chats = [{"id": row.id, "created_at": _iso(row.created_at), "updated_at": _iso(row.updated_at),
+                  "profile": _roundtrip(row.profile or {}),
+                  "last_result": _roundtrip(row.last_result) if row.last_result is not None else None}
+                 for row in sessions]
+    for chat in chats:
+        chat["calculations"] = calculations_for(chat["id"])
+    return {"account": account, "sessions": chats, "session_ids": ids}
+
+
+def _delete_sessions(s: Session, session_ids: list[str]) -> None:
+    """Delete sessions AND their calculations. The calculations' foreign key would only
+    cut the link (SET NULL), but a person's figures are personal data too."""
+    if session_ids:
+        s.execute(delete(Calculation).where(Calculation.session_id.in_(session_ids)))
+        s.execute(delete(ChatSession).where(ChatSession.id.in_(session_ids)))
+
+
+def delete_user(user_id: str) -> list[str]:
+    """Erase a user and everything linked to them. Returns their session ids, so the
+    caller can also drop those chats from the state store."""
+    with _session() as s:
+        ids = list(s.scalars(select(ChatSession.id).where(ChatSession.user_id == user_id)))
+        _delete_sessions(s, ids)
+        s.execute(delete(LoginSession).where(LoginSession.user_id == user_id))
+        s.execute(delete(User).where(User.id == user_id))
+        return ids
+
+
+def purge_expired(anonymous_days: int, account_days: int) -> dict[str, int]:
+    """Delete what is past its retention period (see api/retention.py for the why):
+    anonymous sessions and API calculations untouched for `anonymous_days`, accounts not
+    used for `account_days` (with all their data), and expired logins."""
+    now = utc_now()
+    anon_cutoff = now - timedelta(days=anonymous_days)
+    with _session() as s:
+        old_users = list(s.scalars(select(User.id).where(User.last_seen_at < now - timedelta(days=account_days))))
+        old_sessions = list(s.scalars(select(ChatSession.id).where(or_(
+            (ChatSession.user_id.is_(None)) & (ChatSession.updated_at < anon_cutoff),
+            ChatSession.user_id.in_(old_users),
+        ))))
+        _delete_sessions(s, old_sessions)
+        loose = s.execute(delete(Calculation).where(
+            Calculation.session_id.is_(None), Calculation.created_at < anon_cutoff)).rowcount
+        s.execute(delete(LoginSession).where(or_(LoginSession.expires_at < now,
+                                                 LoginSession.user_id.in_(old_users))))
+        s.execute(delete(User).where(User.id.in_(old_users)))
+    return {"sessions": len(old_sessions), "loose_calculations": loose or 0, "accounts": len(old_users)}

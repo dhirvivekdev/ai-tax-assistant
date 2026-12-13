@@ -2,7 +2,7 @@
 api/main.py
 
 FastAPI wrapper that exposes the tested engine over HTTP and persists sessions in
-SQLite. This layer does NO tax math — every endpoint calls into `engine` and
+the database. This layer does NO tax math — every endpoint calls into `engine` and
 returns whatever the engine produced. If you ever feel tempted to adjust a number
 here, the fix belongs in the engine instead.
 
@@ -13,14 +13,16 @@ Then open http://127.0.0.1:8000 for the chat page, or /docs for the interactive 
 
 from __future__ import annotations
 
+import asyncio
+import os
 import socket
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic_core import to_jsonable_python
 
 from engine import (
@@ -34,7 +36,9 @@ from engine import (
     suggest_deductions,
 )
 
-from . import db
+from . import db, retention
+from .accounts import current_user, owned_session
+from .accounts import router as accounts_router
 from .chat import router as chat_router
 from .security import require_password
 from .uploads import read_form16
@@ -47,7 +51,11 @@ async def lifespan(app: FastAPI):
     db.init_db()          # ensure the sessions table exists before serving
     from assistant.conversation import load_env_file
     load_env_file()       # LLM_* settings for the chat endpoints
+    # Delete data past its retention period every few hours (api/retention.py).
+    cleaner = asyncio.create_task(retention.run_forever()) if retention.every_hours() > 0 else None
     yield
+    if cleaner:
+        cleaner.cancel()
 
 
 app = FastAPI(
@@ -63,6 +71,9 @@ app = FastAPI(
 
 app.middleware("http")(require_password)   # no-op unless APP_PASSWORD is set
 app.include_router(chat_router)
+app.include_router(accounts_router)
+
+User = dict | None          # the signed-in user, or None (see api/accounts.py)
 
 
 @app.get("/", include_in_schema=False)
@@ -75,6 +86,27 @@ def home() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/privacy", include_in_schema=False)
+def privacy() -> HTMLResponse:
+    """The privacy notice. Its numbers come from the same settings the code uses, so the
+    notice cannot drift from what actually happens."""
+    contact = os.environ.get("PRIVACY_CONTACT", "").strip()
+    page = (STATIC_DIR / "privacy.html").read_text("utf-8")
+    page = (page.replace("{{ANONYMOUS_DAYS}}", str(retention.anonymous_days()))
+                .replace("{{ACCOUNT_DAYS}}", str(retention.account_days()))
+                .replace("{{CONTACT}}", _contact_html(contact)))
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+def _contact_html(contact: str) -> str:
+    from html import escape
+    if "@" in contact and " " not in contact:
+        return f'<a href="mailto:{escape(contact)}">{escape(contact)}</a>'
+    if contact.startswith("https://"):
+        return f'<a href="{escape(contact)}">{escape(contact)}</a>'
+    return escape(contact) if contact else "the contact given by the person running this site"
+
+
 @app.get("/health")
 def health() -> dict:
     # `instance` names the copy of the app that answered (in Docker, its container ID),
@@ -84,10 +116,17 @@ def health() -> dict:
 
 # ------------------------------- audit trail -------------------------------- #
 
-def _audit(kind: str, profile: TaxProfile, result: Any, *, session_id: str | None,
+def _audit(kind: str, profile: TaxProfile, result: Any, *, session_id: str | None, user: User,
            regime: Regime | None = None) -> None:
     """Save one engine computation to the calculations table (see api/tables.py).
-    With a session id the call came from the page's details form, else straight to the API."""
+    With a session id the call came from the page's details form, else straight to the API.
+    A session id that is not this visitor's is ignored, so nobody can add to another
+    person's records."""
+    if session_id is not None:
+        try:
+            owned_session(session_id, user)
+        except HTTPException:
+            session_id = None
     db.record_calculation(
         kind,
         profile.model_dump(mode="json"),
@@ -102,100 +141,92 @@ def _audit(kind: str, profile: TaxProfile, result: Any, *, session_id: str | Non
 # `session_id` is optional on these: it only links the audit record to a session.
 
 @app.post("/calculate", response_model=TaxBreakdown)
-def calculate(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> TaxBreakdown:
+def calculate(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None, user: User = Depends(current_user)) -> TaxBreakdown:
     """Compute tax for one regime."""
     result = calculate_tax(profile, regime)
-    _audit("calculate_tax", profile, result, session_id=session_id, regime=regime)
+    _audit("calculate_tax", profile, result, session_id=session_id, user=user, regime=regime)
     return result
 
 
 @app.post("/compare")
-def compare(profile: TaxProfile, session_id: str | None = None) -> dict:
+def compare(profile: TaxProfile, session_id: str | None = None, user: User = Depends(current_user)) -> dict:
     """Run both regimes and recommend the cheaper one."""
     result = compare_regimes(profile)
-    _audit("compare_regimes", profile, result, session_id=session_id)
+    _audit("compare_regimes", profile, result, session_id=session_id, user=user)
     return result.model_dump()
 
 
 @app.post("/suggest-deductions")
-def suggest(profile: TaxProfile, session_id: str | None = None) -> dict:
+def suggest(profile: TaxProfile, session_id: str | None = None, user: User = Depends(current_user)) -> dict:
     """Flag unused old-regime Chapter VI-A headroom (hints, not advice)."""
     result = {"suggestions": [s.__dict__ for s in suggest_deductions(profile)]}
-    _audit("suggest_deductions", profile, result, session_id=session_id)
+    _audit("suggest_deductions", profile, result, session_id=session_id, user=user)
     return result
 
 
 # ------------------------------- session state ------------------------------ #
 
 @app.post("/sessions")
-def new_session() -> dict:
-    return {"session_id": db.create_session()}
+def new_session(user: User = Depends(current_user)) -> dict:
+    return {"session_id": db.create_session(user["id"] if user else None)}
 
 
 @app.get("/sessions/{session_id}")
-def read_session(session_id: str) -> dict:
-    session = db.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return session
+def read_session(session_id: str, user: User = Depends(current_user)) -> dict:
+    return owned_session(session_id, user)
 
 
 @app.put("/sessions/{session_id}/profile")
-def update_profile(session_id: str, profile: TaxProfile) -> dict:
-    if db.get_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+def update_profile(session_id: str, profile: TaxProfile, user: User = Depends(current_user)) -> dict:
+    owned_session(session_id, user)
     db.save_profile(session_id, profile.model_dump())
     return {"session_id": session_id, "saved": True}
 
 
 @app.post("/sessions/{session_id}/compare")
-def compare_in_session(session_id: str) -> dict:
+def compare_in_session(session_id: str, user: User = Depends(current_user)) -> dict:
     """Compute using the profile stored on the session, persist the result, return it."""
-    session = db.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+    session = owned_session(session_id, user)
     profile = TaxProfile.model_validate(session["profile"])
     result = compare_regimes(profile)
     db.save_result(session_id, result.model_dump())
-    _audit("compare_regimes", profile, result, session_id=session_id)
+    _audit("compare_regimes", profile, result, session_id=session_id, user=user)
     return result.model_dump()
 
 
 @app.get("/sessions/{session_id}/calculations")
-def session_calculations(session_id: str) -> dict:
+def session_calculations(session_id: str, user: User = Depends(current_user)) -> dict:
     """This session's audit trail: every computation, with its inputs, outputs and the
     rules version that produced it. Read-only; the app never changes these records."""
-    if db.get_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+    owned_session(session_id, user)
     return {"session_id": session_id, "calculations": db.calculations_for(session_id)}
 
 
 # ------------------------------ filing + return ------------------------------ #
 
 @app.post("/filing-requirements")
-def filing(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> dict:
+def filing(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None, user: User = Depends(current_user)) -> dict:
     """Must the user file, which ITR form, by when, and what will a late return cost.
     `as_of` is today's date, supplied here so the engine itself stays clock-free."""
     result = filing_requirements(profile, regime, date.today()).model_dump(mode="json")
-    _audit("check_filing_requirements", profile, result, session_id=session_id, regime=regime)
+    _audit("check_filing_requirements", profile, result, session_id=session_id, user=user, regime=regime)
     return result
 
 
 @app.post("/return-draft")
-def return_draft(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None) -> dict:
+def return_draft(profile: TaxProfile, regime: Regime = Regime.NEW, session_id: str | None = None, user: User = Depends(current_user)) -> dict:
     """Structured ITR-shaped draft with refund / payable. A worksheet, not a filing."""
     result = prepare_return(profile, regime, date.today()).model_dump(mode="json")
-    _audit("prepare_return", profile, result, session_id=session_id, regime=regime)
+    _audit("prepare_return", profile, result, session_id=session_id, user=user, regime=regime)
     return result
 
 
 @app.post("/sessions/{session_id}/return-draft")
-def return_draft_for_session(session_id: str, regime: Regime | None = None) -> dict:
+def return_draft_for_session(session_id: str, regime: Regime | None = None,
+                             user: User = Depends(current_user)) -> dict:
     """Build the draft from the session's stored profile. With no `regime`, use the
     cheaper one from the comparison (but the old regime only if it is still open)."""
-    session = db.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+    session = owned_session(session_id, user)
     profile = TaxProfile.model_validate(session["profile"])
     today = date.today()
     if regime is None:
@@ -205,18 +236,17 @@ def return_draft_for_session(session_id: str, regime: Regime | None = None) -> d
             regime = Regime.NEW
     draft = prepare_return(profile, regime, today).model_dump(mode="json")
     db.save_result(session_id, draft)
-    _audit("prepare_return", profile, draft, session_id=session_id, regime=regime)
+    _audit("prepare_return", profile, draft, session_id=session_id, user=user, regime=regime)
     return draft
 
 
 # ------------------------------ document prefill ----------------------------- #
 
 @app.post("/sessions/{session_id}/documents/form16")
-async def upload_form16(session_id: str, file: UploadFile) -> dict:
+async def upload_form16(session_id: str, file: UploadFile, user: User = Depends(current_user)) -> dict:
     """Parse a Form 16 / salary-slip PDF into a DRAFT profile.
 
     Nothing is saved yet: the parser is heuristic, so the client shows `detected` to the
     user and then PUTs the confirmed profile to /sessions/{id}/profile."""
-    if db.get_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Session not found")
+    owned_session(session_id, user)
     return await read_form16(file)

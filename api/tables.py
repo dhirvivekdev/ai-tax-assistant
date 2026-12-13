@@ -34,6 +34,43 @@ class Base(DeclarativeBase):
     """The parent of every table class. Base.metadata is the list of all tables."""
 
 
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+class User(Base):
+    """A person who signed in with Google. Only what sign-in needs is kept (data
+    minimisation, a DPDP principle): Google's id for the account and the email to show.
+    No name, no photo."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # "sub" (subject): Google's permanent id for the account. An email can change hands
+    # or be renamed; sub never does, so it is what identifies a returning user.
+    google_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    email: Mapped[str] = mapped_column(String(320))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Updated at most once a day; accounts unused for ACCOUNT_RETENTION_DAYS are deleted.
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class LoginSession(Base):
+    """One signed-in browser. The browser holds a random token in a cookie; only a
+    SHA-256 hash of it is stored here, so a leaked copy of this table cannot be used to
+    sign in as anyone (the same idea as storing password hashes, not passwords)."""
+
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # ON DELETE CASCADE: deleting a user deletes their logins with them.
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_login_sessions_user_id", "user_id"),)
+
+
 class ChatSession(Base):
     """One conversation (or one use of the details form): what the user told us so far."""
 
@@ -41,15 +78,23 @@ class ChatSession(Base):
 
     # A random UUID, not 1, 2, 3...: sequential ids would let anyone guess other
     # people's session addresses. 36 characters is the UUID's text form.
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
     profile: Mapped[dict[str, Any]] = mapped_column(JsonColumn, default=dict)
     last_result: Mapped[dict[str, Any] | None] = mapped_column(JsonColumn, nullable=True)
+    # Whose it is: empty for someone not signed in. A session with an owner can only be
+    # opened by that owner.
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+
+    __table_args__ = (Index("ix_chat_sessions_user_id", "user_id"),)
 
 
 class Calculation(Base):
-    """The audit trail: one row per engine computation, never updated or deleted by the app.
+    """The audit trail: one row per engine computation. Never updated; deleted only when
+    its data is due to go (api/retention.py) or its owner asks for erasure.
 
     It answers "how was this number produced?" months later: the exact inputs, the exact
     outputs, which calculation, which rules (with a fingerprint of the rules file, so a

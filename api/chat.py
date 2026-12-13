@@ -35,6 +35,7 @@ from assistant.conversation import (
 from engine import TaxProfile
 
 from . import db, state
+from .accounts import current_user, owned_session
 from .security import limit_messages
 from .uploads import read_form16
 
@@ -60,25 +61,27 @@ def info() -> dict:
 
 
 @router.post("/sessions")
-def start_chat() -> dict:
-    session_id = db.create_session()
+def start_chat(user: dict | None = Depends(current_user)) -> dict:
+    # A signed-in user's chat is theirs: only they can continue it, and it goes with
+    # their account (download, delete). Otherwise it is anonymous, as before.
+    session_id = db.create_session(user["id"] if user else None)
     state.current().save_chat(session_id, [], None)
     return {"session_id": session_id}
 
 
 @router.post("/{session_id}/messages", dependencies=[Depends(limit_messages)])
-def send_message(session_id: str, body: ChatMessage) -> dict:
-    return _turn(session_id, {"role": "user", "content": body.message})
+def send_message(session_id: str, body: ChatMessage, user: dict | None = Depends(current_user)) -> dict:
+    return _turn(session_id, {"role": "user", "content": body.message}, user)
 
 
 @router.post("/{session_id}/form16", dependencies=[Depends(limit_messages)])
-async def upload_form16(session_id: str, file: UploadFile) -> dict:
-    _require_session(session_id)
+async def upload_form16(session_id: str, file: UploadFile, user: dict | None = Depends(current_user)) -> dict:
+    owned_session(session_id, user)
     parsed = await read_form16(file)
     message = document_message(parsed["summary"], parsed["draft_profile"], parsed["still_need_to_ask"])
     # run_turn blocks on the network, so hand it to a worker thread.
     from starlette.concurrency import run_in_threadpool
-    reply = await run_in_threadpool(_turn, session_id, message)
+    reply = await run_in_threadpool(_turn, session_id, message, user)
     return {**reply, "document": parsed}
 
 
@@ -108,8 +111,8 @@ def _normal(profile: dict[str, Any]) -> dict[str, Any]:
     return TaxProfile.model_validate(profile).model_dump(mode="json")
 
 
-def _turn(session_id: str, user_message: dict[str, str]) -> dict:
-    _require_session(session_id)
+def _turn(session_id: str, user_message: dict[str, str], user: dict | None = None) -> dict:
+    owned_session(session_id, user)
     store = state.current()
     try:
         # One turn at a time per chat, across every copy of the app, or the history

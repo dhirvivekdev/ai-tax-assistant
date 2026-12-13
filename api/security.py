@@ -75,29 +75,37 @@ class MessageLimiter:
     """
 
     def __init__(self, per_visitor_hour: int, site_day: int,
-                 clock: Callable[[], float] = time.time, store: Any = None):
+                 clock: Callable[[], float] = time.time, store: Any = None,
+                 per_user_hour: int | None = None):
         self.per_visitor_hour = per_visitor_hour
+        self.per_user_hour = per_user_hour if per_user_hour is not None else per_visitor_hour
         self.site_day = site_day
         self.clock = clock
         self.store = store if store is not None else state.MemoryState()
 
-    def check(self, visitor: str) -> str | None:
-        """Record one message and return None, or return why it is refused."""
+    def check(self, visitor: str, user_id: str | None = None, offer_sign_in: bool = False) -> str | None:
+        """Record one message and return None, or return why it is refused.
+
+        A signed-in user is counted by account, with its own (higher) limit. Anyone else
+        is counted by IP address, which people on one office or college network share."""
         now = self.clock()
-        full, oldest = self.store.record_hit(
-            [("site", self.site_day, 86400), (f"visitor:{visitor}", self.per_visitor_hour, 3600)], now)
+        name, per_hour = (f"user:{user_id}", self.per_user_hour) if user_id else (f"visitor:{visitor}", self.per_visitor_hour)
+        full, oldest = self.store.record_hit([("site", self.site_day, 86400), (name, per_hour, 3600)], now)
         if full == 0:
             return ("This demo has reached its daily limit of AI messages. The "
                     "Your details form still works; the chat resets within a day.")
         if full == 1:
             wait = int(oldest + 3600 - now) // 60 + 1
-            return (f"You've reached the limit of {self.per_visitor_hour} AI messages an hour. "
-                    f"Try again in about {wait} minutes; the Your details form still works.")
+            hint = "" if user_id or not offer_sign_in or self.per_user_hour <= self.per_visitor_hour else (
+                f" Signed-in users get {self.per_user_hour} an hour.")
+            return (f"You've reached the limit of {per_hour} AI messages an hour. "
+                    f"Try again in about {wait} minutes; the Your details form still works.{hint}")
         return None
 
 
 limiter = MessageLimiter(
     per_visitor_hour=_int_env("CHAT_LIMIT_PER_HOUR", 30),
+    per_user_hour=_int_env("CHAT_LIMIT_PER_HOUR_SIGNED_IN", 60),
     site_day=_int_env("CHAT_LIMIT_PER_DAY", 150),
     store=state.shared,   # memory or Redis, decided when the first message arrives
 )
@@ -113,6 +121,10 @@ def visitor_id(request: Request) -> str:
 
 def limit_messages(request: Request) -> None:
     """FastAPI dependency for the endpoints that call the model."""
-    reason = limiter.check(visitor_id(request))
+    from .accounts import current_user, google_config
+
+    user = current_user(request)
+    reason = limiter.check(visitor_id(request), user["id"] if user else None,
+                           offer_sign_in=google_config() is not None)
     if reason:
         raise HTTPException(status_code=429, detail=reason)

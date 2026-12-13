@@ -19,6 +19,7 @@ api = [
     "python-multipart>=0.0.9",   # file upload (Form 16)
     "sqlalchemy>=2.0",           # talks to SQLite or PostgreSQL through one interface
     "alembic>=1.13",             # versioned schema migrations (migrations/)
+    "httpx>=0.27",               # server-to-server call to Google at sign-in
 ]
 postgres = [
     # The PostgreSQL driver. Only needed when DATABASE_URL points at Postgres; without

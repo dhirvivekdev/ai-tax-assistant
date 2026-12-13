@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy notice · AI Tax Assistant</title>
+<style>
+  :root { --bg: #f5f4ef; --surface: #fff; --ink: #1c1c1a; --ink-2: #4a4945; --muted: #77756e; --line: #e5e2d9; --accent: #0f6b5c; --accent-soft: #e2f0ec;
+          font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  a { color: var(--accent); }
+  .back { font-size: 14px; }
+  h1 { font-size: 26px; margin: 14px 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 22px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+  .short { background: var(--accent-soft); border-radius: 12px; padding: 12px 16px; font-size: 15px; }
+  li { margin: 4px 0; }
+  @media (max-width: 600px) { table, tbody, tr, td, th { display: block; } thead { display: none; } td { padding: 2px 0; border: none; } tr { padding: 10px 0; border-bottom: 1px solid var(--line); } td:first-child { font-weight: 600; } }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Back to the assistant</a>
+  <h1>Privacy notice</h1>
+  <p class="sub">AI Tax Assistant · last updated 13 December 2026</p>
+
+  <p class="short"><b>In short:</b> what you tell the assistant is used only to work out and
+  explain your tax. Your messages are sent to an AI provider to write the replies. Nothing is
+  sold, there are no ads and no tracking. Data is deleted automatically after a set time, and if
+  you sign in you can download or delete everything about you at any moment.</p>
+
+  <p>This is an educational project, not a tax service and not certified advice. It is run by
+  one person, who decides what is collected and why (the "Data Fiduciary" in the words of India's
+  Digital Personal Data Protection Act, 2023). Contact: {{CONTACT}}.</p>
+
+  <h2>What is collected, and why</h2>
+  <div class="card"><table>
+    <thead><tr><th>What</th><th>Why</th><th>How long</th></tr></thead>
+    <tbody>
+      <tr><td>Tax details you give (salary, rent, deductions…)</td><td>To calculate your tax under both regimes and resume your session.</td><td>See "How long" below.</td></tr>
+      <tr><td>A record of each calculation (inputs, results, the rules version used)</td><td>So any figure shown can be explained and checked later.</td><td>With the session it belongs to.</td></tr>
+      <tr><td>Your chat messages and the replies</td><td>To keep the conversation going. They are sent to the AI provider to write each reply.</td><td>About a day after your last message.</td></tr>
+      <tr><td>A Form 16 PDF you upload</td><td>To read the figures from it. Only the figures are kept; the file itself is deleted as soon as it is read.</td><td>The file: seconds.</td></tr>
+      <tr><td>If you sign in: your email and Google's id for your account</td><td>To recognise you when you come back, show who is signed in, and give you your data rights. Your name, photo and contacts are <b>not</b> requested.</td><td>Until you delete your account, or it is unused for {{ACCOUNT_DAYS}} days.</td></tr>
+      <tr><td>Your IP address</td><td>To limit how many AI messages one visitor can send, so the free AI allowance is shared fairly. Also in the server's logs, used only to fix problems and stop abuse.</td><td>Limits: an hour. Logs: until overwritten, usually days.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Who else sees it</h2>
+  <ul>
+    <li><b>Groq</b> (the AI provider, in the United States) receives your chat messages and the tax figures in them, to write the replies. The calculations themselves are done on this server, never by the AI.</li>
+    <li><b>DigitalOcean</b> hosts the server, in Bangalore, India. Everything stored is on that server.</li>
+    <li><b>Google</b>, only if you choose to sign in, confirms who you are. Google is told that you signed in to this site; it receives none of your tax details.</li>
+  </ul>
+  <p>Nothing is sold or shared with anyone else, and nothing is used for advertising.</p>
+
+  <h2>How long it is kept</h2>
+  <ul>
+    <li><b>Not signed in:</b> your sessions and calculations are deleted {{ANONYMOUS_DAYS}} days after they were last used.</li>
+    <li><b>Signed in:</b> they are kept with your account until you delete it. An account that is not used for {{ACCOUNT_DAYS}} days is deleted with everything in it.</li>
+    <li>The deletion runs automatically several times a day.</li>
+  </ul>
+
+  <h2>Your rights</h2>
+  <ul>
+    <li><b>See your data:</b> signed in, use <i>Download my data</i> in the account menu for a copy of everything stored about you.</li>
+    <li><b>Correct it:</b> change any detail in the <i>Your details</i> form, or tell the assistant.</li>
+    <li><b>Delete it:</b> signed in, use <i>Delete my account</i>. It removes your account, sessions, calculations and chats at once. Data from use without signing in cannot be linked to you, so it is deleted on the schedule above.</li>
+    <li><b>Withdraw consent:</b> stop using the site and delete your account; nothing further is collected.</li>
+    <li><b>Complain or nominate someone</b> to act for you: write to {{CONTACT}}. You can also complain to the Data Protection Board of India.</li>
+  </ul>
+
+  <h2>Cookies</h2>
+  <p>Only two, both needed for sign-in: one keeps you signed in (up to 30 days, or until you
+  sign out), and one lasts ten minutes while signing in, to make sure the sign-in was started
+  by you. No analytics, advertising or tracking cookies.</p>
+
+  <h2>Security</h2>
+  <p>All traffic is encrypted (HTTPS). The database cannot be reached from the internet. Sign-in
+  tokens are stored only as one-way hashes. Access to the server needs a private key; password
+  logins are switched off.</p>
+
+  <h2>Children</h2>
+  <p>This site is for adults filing their own taxes. It is not meant for anyone under 18.</p>
+
+  <p class="sub">Changes to this notice will show a new date at the top.</p>
+</main>
+</body>
+</html>
