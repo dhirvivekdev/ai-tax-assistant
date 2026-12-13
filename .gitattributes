@@ -1,0 +1,11 @@
+# Line endings. Windows ends lines with CRLF, Linux with LF. These files run inside
+# Linux containers and servers, where a stray CR breaks shell scripts with confusing
+# errors ("bad interpreter", "$'\r': command not found"), so they are always stored and
+# checked out with LF, on every machine.
+* text=auto eol=lf
+
+# Binary files: never touch.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.db binary
