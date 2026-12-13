@@ -33,12 +33,14 @@ COPY engine/ engine/
 COPY parsing/ parsing/
 COPY assistant/ assistant/
 COPY api/ api/
+COPY alembic.ini ./
+COPY migrations/ migrations/
 
 # 5. Install the app and its libraries. The cache mount keeps pip's download cache
 #    between builds (outside the image), so rebuilding after a code change doesn't
-#    download FastAPI and friends again.
+#    download FastAPI and friends again. "postgres" adds the PostgreSQL driver.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install ".[api,assistant,parsing]"
+    pip install ".[api,assistant,parsing,postgres]"
 
 # 6. Never run a server as root. If someone ever broke into the app, they'd be an
 #    ordinary user who can only write to /data, not the whole system.
@@ -46,8 +48,9 @@ RUN useradd --create-home --uid 10001 app \
     && mkdir /data && chown app:app /data
 USER app
 
-# 7. Where the SQLite file lives. /data will be a VOLUME (see compose.yaml): storage
-#    that outlives the container, so rebuilding the app doesn't wipe saved sessions.
+# 7. Where the SQLite file lives if DATABASE_URL isn't set. /data will be a VOLUME
+#    (see compose.yaml): storage that outlives the container. With compose.yaml the
+#    app uses PostgreSQL instead, and this is only the fallback.
 ENV TAX_DB_PATH=/data/tax_assistant.db
 
 # 8. Documentation only: the app listens on 8000 inside the container.

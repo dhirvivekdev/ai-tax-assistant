@@ -1,8 +1,45 @@
 # Docker Compose: describes the whole system (every container, how they connect, what
 # storage they keep) in one file, so `docker compose up` starts all of it.
-# Phase 1 has one service. Postgres (phase 2) and Redis (phase 3) join here later.
+#
+# Phase 2: three services.
+#   db       PostgreSQL, the database. Keeps its files in the `pgdata` volume.
+#   migrate  runs once at start-up: brings the database's tables up to date, then exits.
+#   app      the web app. Starts only after the database is healthy and migrate is done.
+#
+# ${POSTGRES_PASSWORD} is filled in from your .env file (Compose reads it automatically).
 
 services:
+  db:
+    image: postgres:17-alpine     # official PostgreSQL 17 on tiny Alpine Linux
+    environment:
+      POSTGRES_USER: tax          # on first start, Postgres creates this user...
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: tax            # ...and this empty database
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # the database files; survive rebuilds
+    ports:
+      # Lets tools on YOUR PC (tests, a DB viewer) reach it at localhost:5432.
+      # 127.0.0.1 means only your PC: other machines on the network can't connect.
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # pg_isready asks "are you accepting connections yet?". Until it says yes, the
+      # container is "starting", and services that depend on it wait.
+      test: ["CMD-SHELL", "pg_isready -U tax -d tax"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    image: taxesmadeeasy-app      # the same image as the app, built by the app service
+    command: ["alembic", "upgrade", "head"]
+    environment: &database
+      DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD}@db:5432/tax
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"                 # a one-off job: run, exit, don't come back
+
   app:
     build: .                      # build the image from ./Dockerfile
     image: taxesmadeeasy-app      # name the result, so it's easy to find
@@ -10,9 +47,19 @@ services:
       - "8000:8000"               # YOUR PC's port 8000 -> the container's port 8000
     env_file: .env                # LLM_API_KEY etc. are read from your .env at start-up,
                                   # never copied into the image
+    environment:
+      <<: *database               # same DATABASE_URL as migrate ("db" is the db
+                                  # container's name on Compose's private network)
+      AUTO_MIGRATE: "false"       # the migrate service already did it
     volumes:
-      - appdata:/data             # the named volume below is mounted at /data
+      - appdata:/data             # kept for the SQLite fallback
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped       # if the app crashes, Docker starts it again
 
 volumes:
   appdata:                        # storage managed by Docker; survives rebuilds
+  pgdata:

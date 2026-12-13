@@ -66,8 +66,9 @@ carries the engine's `citations`.
                                           • check_filing_requirements(...)
                                           • prepare_return(...)
 ┌─────────────────────────────┐
-│  FastAPI  ⇄  SQLite          │   api/main.py, api/db.py
-│  (HTTP surface + sessions)   │
+│  FastAPI  ⇄  PostgreSQL      │   api/main.py, api/db.py, api/tables.py
+│  (HTTP surface + sessions    │   (SQLite file when DATABASE_URL is unset)
+│   + calculation audit trail) │   schema changes: migrations/ (Alembic)
 └─────────────────────────────┘
 ```
 
@@ -76,8 +77,10 @@ Three layers, strictly separated:
 1. **Tax engine** (`engine/`) — pure functions, no I/O, no AI, no framework. Input: a
    structured `TaxProfile`. Output: a structured `TaxBreakdown`. This is the heart of the
    project and where the real engineering lives.
-2. **API + persistence** (`api/`) — FastAPI exposes the engine over HTTP; SQLite stores a
-   user's session and collected inputs.
+2. **API + persistence** (`api/`) — FastAPI exposes the engine over HTTP. The database
+   (PostgreSQL in Docker, a SQLite file otherwise) stores each session's inputs and an
+   append-only **audit trail**: every engine calculation with its inputs, outputs and a
+   fingerprint of the exact rules file that produced it.
 3. **Conversation layer** (`assistant/`) — a tool-calling LLM collects inputs through chat
    and calls the engine. It uses an **OpenAI-compatible** endpoint, so a free Llama (local
    via Ollama, or hosted on Groq's free tier) drives it during development; the provider is
@@ -159,22 +162,41 @@ are passed to the model with the next message.
 
 ### Run in Docker
 
-The same app, packaged as a Linux container with Python 3.12, whatever your own machine
-runs. Needs Docker Desktop (Windows: with WSL 2).
+The app plus a PostgreSQL database, each in its own Linux container, whatever your own
+machine runs. Needs Docker Desktop (Windows: with WSL 2), and `POSTGRES_PASSWORD` in
+`.env` (see [.env.example](.env.example)).
 
 ```bash
-docker compose up --build -d      # build the image and start it in the background
+docker compose up --build -d      # build the image and start everything in the background
 # open http://localhost:8000
 docker compose logs -f app        # follow the server's output
-docker compose down               # stop and remove the container (data is kept)
+docker compose exec db psql -U tax -d tax    # look inside the database
+docker compose down               # stop and remove the containers (data is kept)
 ```
 
 - [Dockerfile](Dockerfile) is the recipe for the image; every step is commented.
 - [.dockerignore](.dockerignore) keeps `.env`, the virtualenv and local data out of it.
-- [compose.yaml](compose.yaml) runs it: port 8000, settings from `.env` passed in at
-  start-up (never stored in the image), and a named volume `appdata` at `/data` for the
-  SQLite file, so data survives rebuilds. `docker compose down -v` deletes that volume.
+- [compose.yaml](compose.yaml) runs three services, in order: `db` (PostgreSQL 17, data
+  in the `pgdata` volume), `migrate` (runs `alembic upgrade head` once, then exits) and
+  `app` (port 8000, settings from `.env` passed in at start-up, never stored in the
+  image). Each waits for the one before it. `docker compose down -v` deletes the data.
 - The app runs as an unprivileged user, and Docker checks `/health` every 30 seconds.
+
+**Changing the database tables.** Edit [api/tables.py](api/tables.py), then generate a
+migration and check what it wrote before committing it:
+
+```bash
+alembic revision --autogenerate -m "what changed"   # writes migrations/versions/…
+alembic upgrade head                                # applies it
+```
+
+`tests/test_db.py` fails if the tables and the migrations ever disagree.
+
+**Audit trail.** Every calculation (from the form, the chat or the API) is stored with
+its inputs, outputs, the app version and `rules_version`, e.g. `AY2026-27@a5e66d98736d`:
+the year plus a fingerprint of the rules file. If a figure is ever questioned, you can
+see exactly which inputs and which rules produced it. See a session's history at
+`GET /sessions/{id}/calculations`.
 
 ### Run the chat assistant (Phase 3)
 
@@ -225,7 +247,8 @@ Every push to `main` redeploys. What protects a public copy:
 | `APP_PASSWORD` | unset (open) | Every chat message spends one shared model quota. With a password, only people you give it to can use it. `/health` stays open for Render's checks. |
 | `CHAT_LIMIT_PER_HOUR` | 30 (20 in `render.yaml`) | AI messages per visitor per hour. Counted by address, which a visitor can spoof, hence the cap below. |
 | `CHAT_LIMIT_PER_DAY` | 150 (120 in `render.yaml`) | AI messages for the whole site per day, sized to Groq's free 200,000 tokens a day. |
-| `TAX_DB_PATH` | `tax_assistant.db` in the repo | Where sessions are stored. |
+| `DATABASE_URL` | unset (SQLite file) | A PostgreSQL URL, e.g. `postgresql+psycopg://user:pass@host:5432/db`. |
+| `TAX_DB_PATH` | `tax_assistant.db` in the repo | The SQLite file, when `DATABASE_URL` is unset. |
 
 The engine-only endpoints and the **Your details** form are not limited: they cost
 nothing. Free instances sleep after about 15 minutes idle, so the first visit after a
@@ -283,7 +306,10 @@ ai-tax-assistant/
 │   ├── uploads.py             # Form 16 upload checks, shared by both endpoints
 │   ├── security.py            # optional site password, AI message limits
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
-│   └── db.py                  # SQLite session storage
+│   ├── tables.py              # database tables (SQLAlchemy)
+│   └── db.py                  # sessions + audit trail; PostgreSQL or SQLite
+├── migrations/                # Alembic: one file per schema change
+├── alembic.ini
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine
@@ -299,7 +325,8 @@ ai-tax-assistant/
     ├── test_parsing.py        # Form 16 parser incl. a real generated PDF
     ├── test_api.py            # endpoints, upload
     ├── test_chat_api.py       # web chat endpoints, with a fake model
-    └── test_security.py       # site password and AI message limits
+    ├── test_security.py       # site password and AI message limits
+    └── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
 ```
 
 ## Build status
@@ -313,7 +340,8 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 178 passing.** Run `pytest -q`.
+**Test suite: 199 passing** (210 when the database tests also run against PostgreSQL;
+see the top of [tests/test_db.py](tests/test_db.py)). Run `pytest -q`.
 
 ### Known limits
 - Smaller models (such as `gpt-oss-20b`) misquote figures more often. The guard catches
