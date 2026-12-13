@@ -69,7 +69,10 @@ jobs:
         env:
           POSTGRES_PASSWORD: check
           DOMAIN: example.com
+        # compose.yaml reads .env, which holds secrets and is never in git. An empty
+        # one is enough to check the files' structure.
         run: |
+          touch .env
           docker compose -f compose.yaml config --quiet
           docker compose -f compose.yaml -f compose.prod.yaml config --quiet
       - name: Caddyfiles
