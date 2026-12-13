@@ -49,6 +49,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from . import db, state
+from .tables import utc_now
 
 router = APIRouter(tags=["account"])
 
@@ -237,7 +238,15 @@ def download_my_data(user: dict = Depends(_signed_in)) -> JSONResponse:
             if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content")
         ]
     data.pop("session_ids", None)
-    return JSONResponse(data, headers={"Content-Disposition": 'attachment; filename="my-tax-assistant-data.json"'})
+    about = {"about": ("Everything AI Tax Assistant stores about you, as of the time below. "
+                       "Times are UTC (India is 5 hours 30 minutes ahead). Amounts are rupees. "
+                       "See /privacy for what each part is for and how long it is kept."),
+             "downloaded_at": utc_now().isoformat()}
+    # Laid out for people to read (the right of access is for people, not programs):
+    # indented, and with ₹ kept as ₹ rather than escaped as ₹.
+    body = json.dumps({**about, **data}, indent=2, ensure_ascii=False)
+    return Response(body, media_type="application/json; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="my-tax-assistant-data.json"'})
 
 
 @router.delete("/account")

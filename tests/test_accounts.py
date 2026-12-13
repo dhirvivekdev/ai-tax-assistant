@@ -254,6 +254,9 @@ def test_download_my_data_has_everything(client, monkeypatch, fresh_state):
     assert session["id"] == sid and session["profile"]["salary"]["basic_salary"] == "1800000"
     assert [c["kind"] for c in session["calculations"]] == ["compare_regimes"]
     assert session["chat_messages"][0] == {"role": "user", "text": "I earn 18 lakh"}
+    # Readable by a person: says what it is, is laid out on many lines, keeps ₹ as ₹.
+    assert "Times are UTC" in data["about"]
+    assert r.text.count("\n") > 20 and "\\u20b9" not in r.text
 
 
 def test_data_rights_need_a_signed_in_user(client):
