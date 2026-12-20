@@ -38,6 +38,19 @@
 
   /* account: sign-in button, or the signed-in user's menu */
   #account { position: relative; display: flex; }
+  #history { position: relative; display: flex; }
+  #history[hidden] { display: none; }
+  .hist-btn { display: inline-flex; align-items: center; gap: 6px; }
+  .hist-menu { min-width: 290px; }
+  .hist-menu .hist-item { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+  .hist-menu .hist-item.on { background: var(--soft); }
+  .hist-menu .hist-item > button:first-child { flex: 1; min-width: 0; }
+  .hist-menu .hist-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .hist-menu .hist-when { display: block; font-size: 12px; color: var(--muted); }
+  .hist-menu .hist-del { width: auto; flex: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 8px 10px; }
+  .hist-menu .hist-del:hover { color: var(--bad); }
+  .hist-menu .hist-foot { border-top: 1px solid var(--line-2); margin-top: 4px; padding-top: 4px; }
+  .hist-menu .hist-note { font-size: 12px; color: var(--muted); padding: 6px 10px 2px; }
   a.ghost { text-decoration: none; color: inherit; }
   #account a.ghost { background: var(--ink); color: #fff; border-color: var(--ink); }
   #account a.ghost:hover { background: #1f2937; }
@@ -202,6 +215,9 @@
     .brand h1 { font-size: 15px; }
     .ghost { padding: 6px 11px; font-size: 13px; }
     .me-btn .email { display: none; }
+    .hist-label { display: none; }                    /* the clock icon alone, to save room */
+    .hist-btn { padding: 6px 9px; }
+    .hist-menu { position: fixed; left: 12px; right: 12px; top: 56px; min-width: 0; }
 
     #tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); }
     #tabs button { flex: 1; border: none; background: none; padding: 10px 8px 8px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
@@ -312,6 +328,11 @@
     <a href="/privacy">Privacy</a>
   </nav>
   <div class="actions">
+    <div id="history" hidden>
+      <button class="ghost hist-btn" id="historyBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Your last 5 chats, saved in this browser">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hist-label">Recent</span></button>
+      <div class="menu hist-menu" role="menu" hidden></div>
+    </div>
     <button class="ghost" id="newChat" type="button">New chat</button>
     <div id="account"></div>
   </div>
@@ -618,6 +639,19 @@ async function ensureSession() {
   if (!sessionId) sessionId = (await api("/chat/sessions", { method: "POST" })).session_id;
   return sessionId;
 }
+// Runs work(sessionId). If the server answers 404 (a saved chat whose session is gone, or
+// one that belongs to a different sign-in), start a new session, hand it the details we
+// already have so the assistant does not forget them, and run the work once more.
+async function withSession(work) {
+  try { return await work(await ensureSession()); }
+  catch (e) {
+    if (e.status !== 404) throw e;
+    sessionId = null;
+    const id = await ensureSession();
+    if (state.profile) await api(`/sessions/${id}/profile`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.profile) }).catch(() => {});
+    return work(id);
+  }
+}
 function setBusy(on) {
   busy = on;
   sendBtn.disabled = on; attachBtn.disabled = on;
@@ -629,14 +663,7 @@ async function runTurn(makeRequest) {
   const placeholder = !state.compare_regimes && !state.calculate_tax;
   if (placeholder) $("#summary").innerHTML = skeleton();
   try {
-    let data;
-    try {
-      data = await makeRequest(await ensureSession());
-    } catch (e) {
-      if (e.status !== 404) throw e;
-      sessionId = null;                       // the server lost the session: start a fresh one
-      data = await makeRequest(await ensureSession());
-    }
+    const data = await withSession(makeRequest);
     stopTyping();
     const ok = (data.results || []).filter((r) => !r.result?.error);
     // Searches of the tax updates are sources to show, not calculations for the panel.
@@ -663,6 +690,7 @@ async function runTurn(makeRequest) {
     addError(e.message, () => runTurn(makeRequest));
   } finally {
     setBusy(false);
+    saveChat();
     focusInput();
   }
 }
@@ -783,8 +811,7 @@ async function calculateFromForm() {
   $("#summary").innerHTML = skeleton();
   setBusy(true);
   try {
-    await withProgress(btn, async () => {
-    const id = await ensureSession();
+    await withProgress(btn, () => withSession(async (id) => {
     await api(`/sessions/${id}/profile`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
     const link = `?session_id=${id}`;   // links these engine runs to the session's audit trail
     const [cmp, sug] = await Promise.all([postJSON("/compare" + link, profile), postJSON("/suggest-deductions" + link, profile)]);
@@ -795,8 +822,8 @@ async function calculateFromForm() {
     if (state.check_filing_requirements) state.check_filing_requirements = await postJSON("/filing-requirements" + q(cmp.recommended), profile);
     if (state.prepare_return) state.prepare_return = await postJSON("/return-draft" + q(state.prepare_return.regime), profile);
     breakdownTab = cmp.recommended;
-    });
-    renderPanel(true); updateDetailsLine(profile);
+    }));
+    renderPanel(true); updateDetailsLine(profile); saveChat();
     $("#panel").scrollTo({ top: 0, behavior: "smooth" });
   } catch (e) {
     renderPanel();
@@ -941,15 +968,122 @@ attachBtn.onclick = () => fileInput.click();
 fileInput.onchange = () => { upload(fileInput.files[0]); fileInput.value = ""; };
 // Start over: a new session, so the server's saved details (which the AI reads) are
 // cleared along with the page. "New chat" and "Start over" both come here.
+function clearPage() {
+  sessionId = null; chatId = null; breakdownTab = null; shownTab = null;
+  for (const k of Object.keys(state)) delete state[k];
+  log.innerHTML = ""; buildForm(); $("#detailsLine").textContent = ""; $("#badge").hidden = true;
+}
 function resetAll(view = "chat") {
   if (busy) return;
-  sessionId = null; breakdownTab = null; shownTab = null;
-  for (const k of Object.keys(state)) delete state[k];
-  log.innerHTML = ""; buildForm(); $("#detailsLine").textContent = "";
-  renderPanel(); greet(); showView(view); $("#badge").hidden = true;
+  clearPage();
+  renderPanel(); greet(); showView(view); renderHistory();
   if (view === "panel") $("#panel").scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   else focusInput();
 }
+
+/* ---------------- recent chats, saved in this browser ---------------- */
+// The last few chats live in localStorage: the browser's own small store for this site.
+// It needs no account and survives a reload or closing the tab, but stays on this one
+// device and browser. Each saved chat keeps its session id, so after a reload the
+// assistant carries on with the same conversation on the server; if that session is
+// gone, withSession() starts a new one and hands it the saved details.
+// Bot replies are kept as the HTML this page rendered (already escaped by md()), so they
+// come back exactly as they looked. Only this site's own scripts can write this store.
+const CHATS_KEY = "taxChats.v1", MAX_CHATS = 5;
+let chatId = null;               // which saved chat is on screen (null: not saved yet)
+function loadChats() {
+  try { const v = JSON.parse(localStorage.getItem(CHATS_KEY)); return Array.isArray(v) ? v : []; }
+  catch { return []; }           // storage blocked (private mode) or unreadable: no history
+}
+function writeChats(list) {
+  for (;;) {
+    try { localStorage.setItem(CHATS_KEY, JSON.stringify(list)); return; }
+    catch { if (list.length <= 1) return; list = list.slice(0, -1); }   // full: drop the oldest
+  }
+}
+function chatTitle() {
+  const first = log.querySelector(".row.user .bubble");
+  if (first) return first.textContent.trim().slice(0, 80);
+  const s = state.profile?.salary || {};
+  const gross = num(s.basic_salary) + num(s.hra_received) + num(s.other_allowances);
+  return gross ? `Calculator · salary ${inWords(gross)}` : "Calculator";
+}
+function saveChat() {
+  const msgs = [];
+  for (const row of log.querySelectorAll(".row")) {
+    const bubble = $(".bubble", row);
+    if (row.classList.contains("user")) msgs.push({ u: bubble.textContent });
+    else if (!bubble.querySelector(".typing")) msgs.push({ b: bubble.innerHTML });
+  }
+  if (demo || (!msgs.length && !state.compare_regimes && !state.calculate_tax)) return;   // nothing worth keeping
+  chatId ??= Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const entry = { id: chatId, sessionId, title: chatTitle(), updated: Date.now(), msgs, state: { ...state }, tab: breakdownTab };
+  writeChats([entry, ...loadChats().filter((c) => c.id !== chatId)].slice(0, MAX_CHATS));
+  renderHistory();
+}
+function openChat(c) {
+  if (busy || !c) return;
+  clearPage();
+  chatId = c.id; sessionId = c.sessionId || null; breakdownTab = c.tab || null;
+  Object.assign(state, c.state || {});
+  for (const m of c.msgs || []) { if (typeof m.u === "string") addUser(m.u); else if (typeof m.b === "string") addBot(m.b); }
+  const hasChat = !!(c.msgs || []).length;
+  if (!hasChat) greet();
+  renderPanel(); fillForm(state.profile);
+  showView(narrow.matches && !hasChat ? "panel" : "chat");
+  renderHistory();
+}
+function removeChat(id) {
+  writeChats(loadChats().filter((c) => c.id !== id));
+  if (id === chatId) resetAll(); else renderHistory();   // removing the open chat clears the page too
+}
+function forgetChats() { try { localStorage.removeItem(CHATS_KEY); } catch {} }
+const ago = (t) => {
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" }), m = Math.round((t - Date.now()) / 60000);
+  if (m > -1) return "just now";
+  if (m > -60) return rtf.format(m, "minute");
+  if (m > -1440) return rtf.format(Math.round(m / 60), "hour");
+  return rtf.format(Math.round(m / 1440), "day");
+};
+function renderHistory() {
+  const list = loadChats(), box = $("#history"), menu = $(".hist-menu", box);
+  box.hidden = !list.length;
+  if (!list.length) { menu.hidden = true; menu.classList.remove("open"); return; }
+  menu.innerHTML = `<div class="hist-note">Your last ${MAX_CHATS} chats, saved in this browser only</div>`
+    + list.map((c) => `<div class="hist-item${c.id === chatId ? " on" : ""}">
+        <button role="menuitem" type="button" data-open="${esc(c.id)}"><span class="hist-title">${esc(c.title)}</span><span class="hist-when">${esc(ago(c.updated))}</span></button>
+        <button type="button" class="hist-del" data-del="${esc(c.id)}" aria-label="Remove “${esc(c.title)}”" title="Remove from this browser">×</button></div>`).join("")
+    + `<div class="hist-foot"><button role="menuitem" type="button" data-act="forget">Remove all from this browser</button></div>`;
+}
+
+// Origin-aware menu: it grows out of the button that opened it. Used by Recent and the account.
+function popMenu(box, btn, menu) {
+  const open = (on) => {
+    btn.setAttribute("aria-expanded", on);
+    if (on) {
+      menu.hidden = false;
+      const b = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();
+      menu.style.transformOrigin = `${b.left + b.width / 2 - m.left}px ${b.top + b.height / 2 - m.top}px`;
+      requestAnimationFrame(() => menu.classList.add("open"));
+    } else if (menu.classList.contains("open")) {
+      menu.classList.remove("open");
+      setTimeout(() => { if (!menu.classList.contains("open")) menu.hidden = true; }, reduced ? 0 : 200);
+    }
+  };
+  btn.onclick = (e) => { e.stopPropagation(); open(!menu.classList.contains("open")); };
+  document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+  return open;
+}
+const openHistory = popMenu($("#history"), $("#historyBtn"), $(".hist-menu"));
+$(".hist-menu").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  e.stopPropagation();
+  if (t.dataset.open) { openHistory(false); openChat(loadChats().find((c) => c.id === t.dataset.open)); }
+  else if (t.dataset.del) removeChat(t.dataset.del);
+  else if (t.dataset.act === "forget") { openHistory(false); forgetChats(); resetAll(); }
+});
 $("#newChat").onclick = () => resetAll("chat");
 $("#summary").addEventListener("click", (e) => {
   if (e.target.closest("[data-act=start-over]")) resetAll(narrow.matches ? "panel" : "chat");
@@ -982,30 +1116,18 @@ async function renderAccount() {
       <button role="menuitem" type="button" data-act="logout">Sign out</button>
       <button role="menuitem" type="button" class="danger hold" data-act="delete" title="Deletes your account, sessions, calculations and chats. Download your data first if you want a copy."><span class="hold-fill"></span><span class="hold-label">Hold to delete account</span></button>
     </div>`;
-  const btn = $(".me-btn", box), menu = $(".menu", box);
-  // Origin-aware: the menu grows out of the button that opened it.
-  const open = (on) => {
-    btn.setAttribute("aria-expanded", on);
-    if (on) {
-      menu.hidden = false;
-      const b = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();
-      menu.style.transformOrigin = `${b.left + b.width / 2 - m.left}px ${b.top + b.height / 2 - m.top}px`;
-      requestAnimationFrame(() => menu.classList.add("open"));
-    } else if (menu.classList.contains("open")) {
-      menu.classList.remove("open");
-      setTimeout(() => { if (!menu.classList.contains("open")) menu.hidden = true; }, reduced ? 0 : 200);
-    }
-  };
-  btn.onclick = (e) => { e.stopPropagation(); open(!menu.classList.contains("open")); };
-  document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+  const open = popMenu(box, $(".me-btn", box), $(".menu", box));
+  // Signing out also clears the chats saved in this browser: on a shared computer the
+  // next person should not find them.
   $("[data-act=logout]", box).onclick = async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
+    forgetChats();
     location.href = "/";
   };
   holdToConfirm($("[data-act=delete]", box), 1600, async () => {
     try {
       await api("/account", { method: "DELETE" });
+      forgetChats();
       alert("Your account and all its data have been deleted.");
       location.href = "/";
     } catch (e) { open(false); addError("Could not delete the account: " + e.message); }
@@ -1024,7 +1146,11 @@ api("/chat/info").then((i) => { $("#model").textContent = String(i.model).split(
   .catch(() => { $("#model").textContent = "AI unavailable"; $("#modelDot").classList.add("bad"); });
 buildForm();
 renderPanel();
-greet();
+// Pick up where the user left off: reopen the most recent saved chat (not for the demo).
+const demo = new URLSearchParams(location.search).has("demo");
+const latest = demo ? null : loadChats()[0];
+if (latest) openChat(latest); else greet();
+renderHistory();
 magnetic(sendBtn);
 // Centred nav: the pill sits on the current page and glides to whichever link is hovered.
 const topnav = $("#topnav"), current = $("a.on", topnav);
@@ -1038,7 +1164,7 @@ renderAccount();
 focusInput();
 
 // Preview hook for screenshots and demos: /?demo fills the form and calculates.
-if (new URLSearchParams(location.search).has("demo")) {
+if (demo) {
   fillForm({ salary: { basic_salary: 900000, hra_received: 400000, other_allowances: 500000, rent_paid_annual: 360000, lives_in_metro: true }, deductions: { section_80c: 150000 } });
   calculateFromForm();
 }

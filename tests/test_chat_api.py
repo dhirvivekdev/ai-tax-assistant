@@ -200,4 +200,22 @@ def test_page_offers_a_way_to_start_over_and_clear_the_form():
     page = Path(__file__).parents[1].joinpath("api", "static", "index.html").read_text("utf-8")
     assert 'data-act="start-over"' in page and "function resetAll(" in page
     assert 'id="clearForm"' in page
-    assert "sessionId = null" in page.split("function resetAll(")[1].split("}")[0]
+    assert "clearPage();" in page.split("function resetAll(")[1].split("}")[0]
+    assert "sessionId = null" in page.split("function clearPage(")[1].split("}")[0]
+
+
+def test_page_keeps_the_last_five_chats_in_the_browser():
+    """Chats survive a reload without an account: saved in localStorage, capped at five,
+    reopened on load, removable, and cleared on sign-out. The privacy notice says so."""
+    from pathlib import Path
+    static = Path(__file__).parents[1].joinpath("api", "static")
+    page = static.joinpath("index.html").read_text("utf-8")
+    assert "MAX_CHATS = 5" in page and "localStorage.setItem(CHATS_KEY" in page
+    assert "slice(0, MAX_CHATS)" in page                      # never more than five
+    assert "openChat(latest)" in page                         # reopened after a reload
+    assert 'id="historyBtn"' in page and "data-del=" in page  # a list to reopen or remove
+    logout = page.split("data-act=logout]")[1].split("};")[0]
+    assert "forgetChats()" in logout
+    # A saved chat whose server session is gone starts a new one instead of failing.
+    assert "async function withSession(" in page and "e.status !== 404" in page
+    assert "local storage" in static.joinpath("privacy.html").read_text("utf-8")
