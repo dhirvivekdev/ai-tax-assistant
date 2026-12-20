@@ -118,6 +118,10 @@
   .empty-icon { width: 44px; height: 44px; margin: 0 auto 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 20px; font-weight: 700; }
   .empty b { color: var(--ink); display: block; font-size: 16px; margin-bottom: 4px; }
 
+  .card.result { position: relative; }
+  .result .hero-label { padding-right: 112px; }
+  .reset-btn { position: absolute; top: 14px; right: 14px; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; transition: border-color .15s, color .15s; }
+  .reset-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
   .card.result { background: linear-gradient(180deg, #f0faf7 0, #ffffff 120px); }
   .hero-label { font-size: 14px; color: var(--ink-2); }
   .hero { font-size: 46px; font-weight: 750; letter-spacing: -.03em; line-height: 1.1; margin: 6px 0 4px; }
@@ -720,10 +724,20 @@ function buildForm() {
     if (g.group.startsWith("Deductions")) html += `<label class="check" style="margin-top:8px"><input type="checkbox" class="switch" role="switch" name="deductions.parents_are_senior"> My parents are senior citizens (60+)</label>`;
     html += `</fieldset>`;
   }
-  html += `<div class="form-actions"><button class="send" type="submit" id="calcBtn">Calculate</button>
+  html += `<div class="form-actions"><button class="send" type="submit" id="calcBtn">Calculate</button><button class="ghost" type="button" id="clearForm" title="Empty every field. Your results stay until you calculate again.">Clear</button>
     <span class="form-note">Runs the tax engine directly. No AI involved, so it's instant.</span></div><div class="form-error" id="formError"></div>`;
   f.innerHTML = html;
   magnetic($("#calcBtn", f));
+  $("#clearForm", f).onclick = () => {
+    for (const el of f.querySelectorAll("input[name], select[name]")) {
+      if (el.type === "checkbox") el.checked = false;
+      else if (el.tagName === "SELECT") el.value = "below_60";
+      else el.value = "";
+    }
+    for (const small of f.querySelectorAll("small[data-for]")) small.textContent = small.dataset.help;
+    $("#formError").textContent = "";
+    f.querySelector(".money input")?.focus();
+  };
   f.addEventListener("input", (e) => {
     if (e.target.closest(".money")) {
       e.target.value = e.target.value.replace(/[^\d]/g, "");
@@ -811,7 +825,7 @@ function summaryCard(cmp) {
     </div>`;
   };
   const saved = num(cmp.tax_saved);
-  return `<div class="card result">
+  return `<div class="card result"><button type="button" class="reset-btn" data-act="start-over" title="Clear your details, results and the conversation">↺ Start over</button>
     <div class="hero-label">You pay the least under the <b>${regimeName(win).toLowerCase()}</b></div>
     <div class="hero num">${money(w.total_tax)}</div>
     <div class="hero-sub">${saved > 0 ? `That's <b>${money(saved)}</b> less than the ${regimeName(lose).toLowerCase()}.` : "Both regimes cost the same for you."} Effective rate ${num(w.effective_rate_percent).toFixed(2)}%.</div>
@@ -849,7 +863,7 @@ let shownTab = null;            // the regime tab shown last, so the pill can gl
 function renderPanel(fresh = false) {
   const cmp = state.compare_regimes, single = state.calculate_tax;
   $("#summary").innerHTML = cmp ? summaryCard(cmp)
-    : single ? `<div class="card"><div class="hero-label">${regimeName(single.regime)}</div><div class="hero num">${money(single.total_tax)}</div><div class="hero-sub">Effective rate ${num(single.effective_rate_percent).toFixed(2)}%</div></div>`
+    : single ? `<div class="card result"><button type="button" class="reset-btn" data-act="start-over" title="Clear your details, results and the conversation">↺ Start over</button><div class="hero-label">${regimeName(single.regime)}</div><div class="hero num">${money(single.total_tax)}</div><div class="hero-sub">Effective rate ${num(single.effective_rate_percent).toFixed(2)}%</div></div>`
     : `<div class="card empty"><div class="empty-icon" aria-hidden="true">₹</div><b>Your numbers will appear here</b>Chat with the assistant, upload a Form 16, or fill in your details below.</div>`;
   $("#detailsCard").open = !cmp && !single;
 
@@ -925,13 +939,21 @@ input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey)
 input.addEventListener("input", autosize);
 attachBtn.onclick = () => fileInput.click();
 fileInput.onchange = () => { upload(fileInput.files[0]); fileInput.value = ""; };
-$("#newChat").onclick = () => {
+// Start over: a new session, so the server's saved details (which the AI reads) are
+// cleared along with the page. "New chat" and "Start over" both come here.
+function resetAll(view = "chat") {
   if (busy) return;
-  sessionId = null; breakdownTab = null;
+  sessionId = null; breakdownTab = null; shownTab = null;
   for (const k of Object.keys(state)) delete state[k];
   log.innerHTML = ""; buildForm(); $("#detailsLine").textContent = "";
-  renderPanel(); greet(); showView("chat"); $("#badge").hidden = true; focusInput();
-};
+  renderPanel(); greet(); showView(view); $("#badge").hidden = true;
+  if (view === "panel") $("#panel").scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  else focusInput();
+}
+$("#newChat").onclick = () => resetAll("chat");
+$("#summary").addEventListener("click", (e) => {
+  if (e.target.closest("[data-act=start-over]")) resetAll(narrow.matches ? "panel" : "chat");
+});
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showView(b.dataset.view);
 
 /* ---------------- account ---------------- */

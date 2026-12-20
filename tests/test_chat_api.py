@@ -190,3 +190,14 @@ def test_error_messages_say_which_limit_and_how_long():
 
     assert _retry_after("try again in 2h5m3s") == "2 hours"
     assert _retry_after("no hint here") == ""
+
+
+def test_page_offers_a_way_to_start_over_and_clear_the_form():
+    """After a calculation the user can reset without reloading: 'Start over' on the
+    result card (a fresh session, so the AI forgets the old details too) and 'Clear'
+    beside Calculate."""
+    from pathlib import Path
+    page = Path(__file__).parents[1].joinpath("api", "static", "index.html").read_text("utf-8")
+    assert 'data-act="start-over"' in page and "function resetAll(" in page
+    assert 'id="clearForm"' in page
+    assert "sessionId = null" in page.split("function resetAll(")[1].split("}")[0]
