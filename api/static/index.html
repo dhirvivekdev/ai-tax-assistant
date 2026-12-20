@@ -6,133 +6,160 @@
 <title>AI Tax Assistant · AY 2026-27</title>
 <style>
   :root {
-    --bg: #f5f4ef; --surface: #ffffff; --surface-2: #fbfaf6; --ink: #1c1c1a; --ink-2: #4a4945; --muted: #77756e;
-    --line: #e5e2d9; --line-2: #efede6;
-    --accent: #0f6b5c; --accent-ink: #0b5045; --accent-soft: #e2f0ec; --bar-other: #c9c6bc;
-    --warn: #8a5300; --warn-soft: #fcf2e1; --bad: #a3261c; --bad-soft: #fbeceb;
-    --radius: 14px; --shadow: 0 1px 2px rgba(28, 28, 26, .04), 0 4px 16px rgba(28, 28, 26, .04);
-    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --bg: #ffffff; --panel: #f5f6f8; --surface: #ffffff; --surface-2: #f8f9fa; --soft: #f2f4f6;
+    --ink: #111827; --ink-2: #4b5563; --muted: #6b7280;
+    --line: #e5e7eb; --line-2: #eef0f2;
+    --accent: #0f766e; --accent-ink: #115e59; --accent-soft: #e7f5f2; --accent-2: #14b8a6; --bar-other: #cbd5e1;
+    --warn: #92400e; --warn-soft: #fef3c7; --bad: #b91c1c; --bad-soft: #fef2f2;
+    --radius: 16px; --shadow: 0 1px 2px rgba(17, 24, 39, .04), 0 2px 8px rgba(17, 24, 39, .04);
+    --shadow-lg: 0 2px 4px rgba(17, 24, 39, .04), 0 12px 32px rgba(17, 24, 39, .08);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  body { margin: 0; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
   button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--accent); }
   .num { font-variant-numeric: tabular-nums; }
 
   /* ---------- header ---------- */
-  header { display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
-  .mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 17px; }
-  .brand h1 { font-size: 16px; margin: 0; line-height: 1.2; }
-  .brand p { font-size: 12px; margin: 0; color: var(--muted); }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 17px; box-shadow: 0 2px 6px rgba(15, 118, 110, .25); flex: none; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -.01em; white-space: nowrap; }
+  .year { font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
   .spacer { flex: 1; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bar-other); }
-  .dot.ok { background: #2e9b57; } .dot.bad { background: var(--bad); }
-  .ghost { background: none; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
-  .ghost:hover { background: var(--surface-2); border-color: #d6d3c9; }
-  .disclaimer { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 6px 24px; border-bottom: 1px solid #f3e4c8; }
-  .disclaimer a { color: inherit; font-weight: 600; }
+  .navlink { font-size: 14px; color: var(--ink-2); text-decoration: none; padding: 7px 10px; border-radius: 9px; }
+  .navlink:hover { background: var(--soft); color: var(--ink); }
+  .ghost { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 7px 13px; font-size: 14px; cursor: pointer; }
+  .ghost:hover { background: var(--surface-2); border-color: #d1d5db; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bar-other); }
+  .dot.ok { background: #16a34a; } .dot.bad { background: var(--bad); }
 
   /* account: sign-in button, or the signed-in user's menu */
   #account { position: relative; display: flex; }
   a.ghost { text-decoration: none; color: inherit; }
-  @media (max-width: 600px) { #updatesLink { display: none; } }   /* phones: the link under the header is enough */
+  #account a.ghost { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #account a.ghost:hover { background: #1f2937; }
   .me-btn { display: inline-flex; align-items: center; gap: 8px; }
   .initial { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgba(28,28,26,.12); padding: 6px; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); padding: 6px; }
   .menu .who { font-size: 12px; color: var(--muted); padding: 6px 10px 8px; border-bottom: 1px solid var(--line-2); margin-bottom: 4px; overflow-wrap: anywhere; }
   .menu a, .menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 8px; padding: 8px 10px; font-size: 14px; color: var(--ink); text-decoration: none; cursor: pointer; }
-  .menu a:hover, .menu button:hover { background: var(--surface-2); }
+  .menu a:hover, .menu button:hover { background: var(--soft); }
   .menu .danger { color: var(--bad); }
 
-  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: 0; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); min-height: 0; }
 
   /* ---------- chat ---------- */
   #chat { display: flex; flex-direction: column; min-height: 0; }
-  #log { flex: 1; overflow-y: auto; padding: 28px 28px 12px; display: flex; flex-direction: column; gap: 16px; scroll-behavior: smooth; }
-  .row { display: flex; gap: 10px; align-items: flex-start; }
+  #log { flex: 1; overflow-y: auto; padding: 28px 32px 12px; display: flex; flex-direction: column; gap: 18px; scroll-behavior: smooth; }
+  .row { display: flex; gap: 12px; align-items: flex-start; }
   .row.user { justify-content: flex-end; }
-  .avatar { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-top: 2px; }
-  .bubble { max-width: min(640px, 86%); line-height: 1.55; font-size: 15px; }
-  .row.user .bubble { background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 16px 16px 4px 16px; white-space: pre-wrap; }
-  .row.bot .bubble { background: var(--surface); border: 1px solid var(--line); padding: 12px 16px; border-radius: 4px 16px 16px 16px; box-shadow: var(--shadow); }
+  .avatar { flex: none; width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .bubble { max-width: min(660px, 88%); line-height: 1.6; font-size: 15px; }
+  .row.user .bubble { background: var(--accent); color: #fff; padding: 10px 15px; border-radius: 18px 18px 4px 18px; white-space: pre-wrap; }
+  .row.bot .bubble { background: var(--soft); padding: 13px 17px; border-radius: 4px 18px 18px 18px; }
   .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin-bottom: 0; }
-  .bubble ul, .bubble ol { margin: 4px 0 8px; padding-left: 20px; } .bubble li { margin: 2px 0; }
+  .bubble ul, .bubble ol { margin: 4px 0 8px; padding-left: 20px; } .bubble li { margin: 3px 0; }
   .bubble h4 { margin: 12px 0 6px; font-size: 15px; } .bubble h4:first-child { margin-top: 0; }
-  .bubble table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; }
-  .bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+  .bubble table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; background: var(--surface); border-radius: 8px; }
+  .bubble th, .bubble td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
   .bubble th { background: var(--surface-2); font-weight: 600; }
-  .bubble code { background: var(--surface-2); border: 1px solid var(--line-2); padding: 0 4px; border-radius: 4px; font-size: 13px; }
-  .bubble .via { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-2); font-size: 12px; color: var(--muted); }
-  .error { display: flex; gap: 12px; align-items: center; background: var(--bad-soft); color: var(--bad); border: 1px solid #f0c9c5; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
-  .error button { margin-left: auto; flex: none; background: var(--surface); border: 1px solid #e4b7b2; color: var(--bad); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+  .bubble code { background: var(--surface); border: 1px solid var(--line); padding: 0 4px; border-radius: 4px; font-size: 13px; }
+  .bubble .via { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .error { display: flex; gap: 12px; align-items: center; background: var(--bad-soft); color: var(--bad); border: 1px solid #fecaca; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
+  .error button { margin-left: auto; flex: none; background: var(--surface); border: 1px solid #fca5a5; color: var(--bad); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
   .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
   .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: bounce 1.2s infinite; }
   .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
   @keyframes bounce { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
   .slow { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
-  .starters { display: grid; gap: 8px; margin-left: 38px; max-width: 560px; }
-  .starters button { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 14px; cursor: pointer; color: var(--ink-2); }
-  .starters button:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+  /* ---------- welcome (empty chat) ---------- */
+  .welcome { margin: auto 0; max-width: 680px; padding: 8px 0 16px; align-self: center; width: 100%; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 4px 11px; }
+  .welcome h2 { font-size: 34px; line-height: 1.15; letter-spacing: -.025em; margin: 16px 0 12px; font-weight: 700; }
+  .welcome h2 em { font-style: normal; color: var(--accent); }
+  .lead { font-size: 16px; color: var(--ink-2); line-height: 1.6; margin: 0 0 24px; max-width: 600px; }
+  .starters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .starters button { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color .15s, box-shadow .15s, transform .15s; }
+  .starters button:hover { border-color: var(--accent); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+  .starters b { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .starters b i { font-style: normal; width: 24px; height: 24px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-ink); display: grid; place-items: center; font-size: 13px; }
+  .starters span { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; }
+  .trust { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 22px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-2); }
+  .trust li { display: flex; align-items: center; gap: 6px; }
+  .trust li::before { content: "✓"; color: var(--accent); font-weight: 700; }
+  .notice { font-size: 12px; color: var(--muted); margin: 14px 0 0; line-height: 1.5; }
 
-  #composer { padding: 12px 24px 20px; }
-  .composer-box { display: flex; gap: 8px; align-items: flex-end; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px; box-shadow: var(--shadow); }
-  .composer-box:focus-within { border-color: var(--accent); }
-  #input { flex: 1; border: none; outline: none; resize: none; font-size: 15px; padding: 8px 6px; max-height: 160px; background: transparent; }
-  .icon-btn { flex: none; height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); padding: 0 12px; cursor: pointer; font-size: 13px; color: var(--ink-2); }
-  .icon-btn:hover { border-color: #d6d3c9; }
-  .send { flex: none; height: 38px; border-radius: 10px; border: none; background: var(--accent); color: #fff; padding: 0 16px; cursor: pointer; font-weight: 600; }
+  /* ---------- composer ---------- */
+  #composer { padding: 10px 32px 16px; }
+  .composer-box { display: flex; gap: 8px; align-items: flex-end; background: var(--surface); border: 1px solid #d1d5db; border-radius: 18px; padding: 8px; box-shadow: var(--shadow-lg); }
+  .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-lg); }
+  #input { flex: 1; border: none; outline: none; resize: none; font-size: 15px; padding: 9px 6px; max-height: 160px; background: transparent; }
+  .icon-btn { flex: none; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); padding: 0 12px; cursor: pointer; font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+  .icon-btn:hover { border-color: #d1d5db; background: var(--soft); }
+  .send { flex: none; height: 40px; border-radius: 12px; border: none; background: var(--accent); color: #fff; padding: 0 18px; cursor: pointer; font-weight: 600; }
   .send:hover { background: var(--accent-ink); }
   button:disabled { opacity: .45; cursor: not-allowed; }
-  .hint-line { font-size: 12px; color: var(--muted); margin: 6px 4px 0; }
+  .fine { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12px; color: var(--muted); margin: 8px 6px 0; }
+  .fine a { color: inherit; }
+  .ai-status { display: inline-flex; align-items: center; gap: 6px; }
 
   /* ---------- engine panel ---------- */
-  #panel { border-left: 1px solid var(--line); overflow-y: auto; padding: 24px; background: var(--surface-2); }
-  .panel-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
-  .engine-tag { font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
-  .panel-sub { color: var(--muted); font-size: 12px; margin: 0 0 18px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; box-shadow: var(--shadow); }
+  #panel { border-left: 1px solid var(--line); overflow-y: auto; padding: 26px 28px; background: var(--panel); }
+  .panel-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .engine-tag { font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 3px 9px; letter-spacing: 0; }
+  .panel-sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 14px; box-shadow: var(--shadow); }
   .card h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
-  .empty { text-align: center; padding: 26px 18px; color: var(--muted); font-size: 14px; }
-  .empty b { color: var(--ink); display: block; font-size: 15px; margin-bottom: 4px; }
+  .empty { text-align: center; padding: 32px 20px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .empty-icon { width: 44px; height: 44px; margin: 0 auto 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 20px; font-weight: 700; }
+  .empty b { color: var(--ink); display: block; font-size: 16px; margin-bottom: 4px; }
 
+  .card.result { background: linear-gradient(180deg, #f0faf7 0, #ffffff 120px); }
   .hero-label { font-size: 14px; color: var(--ink-2); }
-  .hero { font-size: 48px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; margin: 4px 0 2px; }
+  .hero { font-size: 46px; font-weight: 750; letter-spacing: -.03em; line-height: 1.1; margin: 6px 0 4px; }
   .hero-sub { font-size: 14px; color: var(--ink-2); }
   .hero-sub b { color: var(--accent-ink); }
-  .bars { margin-top: 18px; display: grid; gap: 10px; }
-  .bar-row { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; align-items: center; font-size: 13px; position: relative; padding: 3px 0; border-radius: 6px; cursor: default; }
+  .bars { margin-top: 20px; display: grid; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; font-size: 13px; position: relative; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; cursor: default; }
   .bar-row:hover { background: var(--surface-2); }
-  .bar-track { height: 14px; position: relative; }
-  .bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; background: var(--bar-other); min-width: 2px; transition: width .4s ease; }
-  .bar.win { background: var(--accent); }
+  .bar-track { height: 12px; position: relative; background: var(--soft); border-radius: 6px; }
+  .bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--bar-other); min-width: 4px; transition: width .4s ease; }
+  .bar.win { background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
   .bar-val { font-weight: 600; min-width: 84px; text-align: right; }
   .tip { position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); background: var(--ink); color: #fff; font-size: 12px; padding: 8px 10px; border-radius: 8px; line-height: 1.5; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(-2px); transition: opacity .12s, transform .12s; }
   .bar-row:hover .tip, .bar-row:focus .tip { opacity: 1; transform: none; }
-  .explain { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; line-height: 1.55; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .chip { font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; color: var(--muted); }
+  .explain { font-size: 13px; color: var(--ink-2); margin: 14px 0 0; line-height: 1.6; }
+  details.rules { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  details.rules > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+  details.rules > summary::-webkit-details-marker { display: none; }
+  details.rules > summary::after { content: "▾"; transition: transform .15s; }
+  details.rules[open] > summary::after { transform: rotate(180deg); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; color: var(--ink-2); }
 
   /* details form */
   details.card { padding: 0; }
-  details.card > summary { list-style: none; cursor: pointer; padding: 16px 18px; display: flex; align-items: center; gap: 8px; }
+  details.card > summary { list-style: none; cursor: pointer; padding: 16px 20px; display: flex; align-items: center; gap: 8px; }
   details.card > summary::-webkit-details-marker { display: none; }
   details.card > summary h3 { margin: 0; }
   details.card > summary .chev { margin-left: auto; color: var(--muted); transition: transform .15s; }
   details[open].card > summary .chev { transform: rotate(180deg); }
   .summary-line { font-size: 13px; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-weight: 400; }
-  .form-body { padding: 0 18px 18px; }
-  fieldset { border: none; padding: 0; margin: 0 0 14px; }
+  .form-body { padding: 0 20px 20px; }
+  fieldset { border: none; padding: 0; margin: 0 0 16px; }
   legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
   .field label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
-  .money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+  .money { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
   .money:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .money span { padding-left: 10px; color: var(--muted); font-size: 14px; }
   .money input { border: none; outline: none; width: 100%; padding: 8px 10px 8px 4px; background: transparent; font-size: 14px; }
   .field small { display: block; font-size: 11px; color: var(--muted); min-height: 14px; margin-top: 2px; }
-  select { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--surface); font-size: 14px; }
+  select { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--surface); font-size: 14px; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin-top: 2px; }
   .check input { width: 16px; height: 16px; accent-color: var(--accent); }
   .form-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
@@ -141,16 +168,16 @@
   .form-error { font-size: 13px; color: var(--bad); margin-top: 8px; }
 
   table.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.kv td { padding: 7px 0; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+  table.kv td { padding: 8px 0; border-bottom: 1px solid var(--line-2); vertical-align: top; }
   table.kv td.r { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-  table.kv tr.total td { font-weight: 700; border-bottom: none; padding-top: 10px; font-size: 14px; }
+  table.kv tr.total td { font-weight: 700; border-bottom: none; padding-top: 12px; font-size: 15px; }
   table.kv tr.sub td { font-weight: 600; }
   table.kv .note { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
-  table.kv th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 10px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+  table.kv th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 12px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
   table.kv th.r { text-align: right; }
-  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
-  .seg button { border: none; background: none; border-radius: 7px; padding: 5px 12px; font-size: 13px; cursor: pointer; color: var(--ink-2); }
-  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 600; }
+  .seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+  .seg button { border: none; background: none; border-radius: 8px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: var(--ink-2); }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); font-weight: 600; }
   .hint { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line-2); font-size: 13px; line-height: 1.5; }
   .hint:last-child { border-bottom: none; padding-bottom: 0; }
   .hint .sec { font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; padding: 1px 7px; font-size: 12px; height: fit-content; }
@@ -166,11 +193,11 @@
      one scrolling area at a time and the message box stays at the bottom. */
   @media (max-width: 960px) {
     body { height: 100vh; height: 100dvh; overflow: hidden; }   /* dvh: excludes the browser's own bars */
-    header { padding: 8px 12px; gap: 10px; }
-    .brand p, .pill { display: none; }
-    .ghost { padding: 6px 10px; }
+    header { padding: 8px 12px; gap: 8px; }
+    .mark { width: 30px; height: 30px; font-size: 15px; }
+    .brand h1 { font-size: 15px; }
+    .ghost { padding: 6px 11px; font-size: 13px; }
     .me-btn .email { display: none; }
-    .disclaimer { padding: 5px 12px; font-size: 11px; line-height: 1.35; }
 
     #tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--line); }
     #tabs button { flex: 1; border: none; background: none; padding: 10px 8px 8px; font-size: 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
@@ -180,45 +207,113 @@
     main { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
     main[data-view="panel"] #chat, main:not([data-view="panel"]) #panel { display: none; }
 
-    #log { padding: 14px 12px 8px; gap: 12px; }
+    #log { padding: 16px 14px 8px; gap: 12px; }
     .row.bot .avatar { display: none; }               /* give the text the full width */
     .bubble { max-width: 100%; min-width: 0; font-size: 15px; }
     .row.user .bubble { max-width: 88%; }
-    .starters { margin-left: 0; }
+    .welcome { margin: 0; padding-top: 4px; }
+    .welcome h2 { font-size: 26px; margin: 12px 0 8px; }
+    .lead { font-size: 15px; margin-bottom: 16px; }
+    .starters { grid-template-columns: 1fr; gap: 8px; }
+    .starters button { padding: 12px 14px; }
+    .trust { gap: 6px 14px; margin-top: 16px; font-size: 12px; }
     .to-panel { display: inline-block; margin-top: 8px; background: var(--accent-soft); color: var(--accent-ink); border: none; border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
-    #composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
-    .composer-box { padding: 6px; border-radius: 14px; }
+    #composer { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+    .composer-box { padding: 6px; border-radius: 16px; }
     .icon-btn { padding: 0 10px; }
-    .hint-line { display: none; }
+    .fine { margin: 6px 4px 0; font-size: 11px; }
+    .ai-status { display: none; }
     /* iOS zooms into any text box under 16px when it is tapped */
     #input, .money input, select { font-size: 16px; }
     #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    #panel { border-left: none; padding: 14px 12px calc(14px + env(safe-area-inset-bottom)); }
-    .card { padding: 14px; }
-    .hero { font-size: 36px; }
-    .bar-row { grid-template-columns: 82px 1fr auto; gap: 8px; }
+    #panel { border-left: none; padding: 16px 12px calc(16px + env(safe-area-inset-bottom)); }
+    .card { padding: 16px; }
+    .hero { font-size: 38px; }
+    .bar-row { grid-template-columns: 84px 1fr auto; gap: 8px; }
     .bar-val { min-width: 0; }
     .grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .year { display: none; }        /* phones: the links under the message box are enough */
+  }
+
+  /* ---------- motion: centred nav with a gliding pill ---------- */
+  header { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .brand { text-decoration: none; color: inherit; justify-self: start; }
+  .actions { justify-self: end; display: flex; align-items: center; gap: 8px; }
+  .topnav { position: relative; display: flex; gap: 2px; padding: 4px; background: var(--soft); border-radius: 12px; }
+  .topnav a { position: relative; z-index: 1; display: inline-block; font-size: 14px; color: var(--ink-2); text-decoration: none; padding: 6px 14px; border-radius: 9px; transition: color .2s, transform .3s cubic-bezier(.3, .7, .2, 1.4); }
+  .topnav a.on { color: var(--ink); font-weight: 600; }
+  .topnav a:hover { color: var(--ink); transform: translateY(-1px) skewX(-7deg); }   /* the label leans */
+  .glide { position: relative; }
+  .glide > .pill { position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px; right: 100%; background: var(--surface); border-radius: 9px; box-shadow: 0 1px 3px rgba(17, 24, 39, .12); pointer-events: none; }
+  .seg.glide > .pill { top: 3px; bottom: 3px; border-radius: 8px; }
+  .seg button { position: relative; z-index: 1; }
+  .seg button.on { background: none; box-shadow: none; }
+  #tabs.glide > .pill { top: auto; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); box-shadow: none; }
+  #tabs button.on { border-bottom-color: transparent; }
+
+  /* ---------- toggle squash ---------- */
+  .check input.switch { -webkit-appearance: none; appearance: none; width: 38px; height: 22px; margin: 0; flex: none; border-radius: 999px; background: #d1d5db; position: relative; cursor: pointer; transition: background .2s; }
+  .check input.switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .28s cubic-bezier(.3, .7, .2, 1.3), width .14s ease; }
+  .check input.switch:active::before { width: 23px; }                       /* squash while pressed */
+  .check input.switch:checked { background: var(--accent); }
+  .check input.switch:checked::before { transform: translateX(16px); }
+  .check input.switch:checked:active::before { transform: translateX(9px); } /* grows back toward the left */
+  .check input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- magnetic buttons ---------- */
+  .magnetic { transition: transform .3s cubic-bezier(.2, .8, .2, 1), background .15s; will-change: transform; }
+
+  /* ---------- button to progress ---------- */
+  .send.morphing { position: relative; overflow: hidden; transition: width .3s cubic-bezier(.3, .7, .2, 1), height .3s cubic-bezier(.3, .7, .2, 1), border-radius .3s, background-color .2s, color .12s; }
+  .send.as-bar, .send.as-bar:disabled { height: 10px !important; padding: 0; border-radius: 999px; color: transparent; background: var(--soft); opacity: 1; pointer-events: none; }
+  .send.as-bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--p, 0%); border-radius: inherit; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .9s cubic-bezier(.2, .7, .2, 1); }
+
+  /* ---------- skeleton handoff ---------- */
+  .sk { height: 12px; border-radius: 6px; margin: 12px 0; background: linear-gradient(90deg, var(--soft) 0, #e5e8ec 35%, var(--soft) 70%); background-size: 300% 100%; animation: shimmer 1.3s linear infinite; }
+  .sk.h { height: 40px; border-radius: 10px; width: 55%; } .sk.w40 { width: 40%; } .sk.w70 { width: 70%; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+  .reveal { -webkit-mask-image: linear-gradient(100deg, #000 40%, rgba(0, 0, 0, .35) 50%, transparent 60%); mask-image: linear-gradient(100deg, #000 40%, rgba(0, 0, 0, .35) 50%, transparent 60%);
+            -webkit-mask-size: 300% 100%; mask-size: 300% 100%; animation: reveal .9s cubic-bezier(.3, .7, .2, 1) both; }
+  @keyframes reveal { from { -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+
+  /* ---------- origin-aware menu ---------- */
+  .menu { opacity: 0; transform: scale(.55); transition: opacity .15s ease, transform .24s cubic-bezier(.2, .8, .2, 1.15); }
+  .menu.open { opacity: 1; transform: none; }
+
+  /* ---------- hold to delete ---------- */
+  .menu button.hold { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .hold-fill { position: absolute; inset: 0; background: var(--bad-soft); transform: scaleX(0); transform-origin: left; transition: transform .35s cubic-bezier(.3, .7, .2, 1); }
+  .hold.holding .hold-fill { transition: none; background: #fecaca; }
+  .hold-label { position: relative; }
+
+  @media (max-width: 760px) { .topnav { display: none; } header { grid-template-columns: 1fr auto; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   }
 </style>
 </head>
 <body>
 <header>
-  <div class="mark" aria-hidden="true">₹</div>
-  <div class="brand">
-    <h1>AI Tax Assistant</h1>
-    <p>Old vs new regime · Assessment Year 2026-27</p>
+  <a class="brand" href="/" aria-label="AI Tax Assistant, start page">
+    <span class="mark" aria-hidden="true">₹</span><h1>AI Tax Assistant</h1><span class="year">AY 2026-27</span>
+  </a>
+  <nav class="topnav glide" id="topnav" aria-label="Site">
+    <span class="pill" aria-hidden="true"></span>
+    <a href="/" class="on" aria-current="page">Assistant</a>
+    <a href="/updates" id="updatesLink">Tax updates</a>
+    <a href="/privacy">Privacy</a>
+  </nav>
+  <div class="actions">
+    <button class="ghost" id="newChat" type="button">New chat</button>
+    <div id="account"></div>
   </div>
-  <span class="spacer"></span>
-  <span class="pill" title="The AI model handling the conversation"><span class="dot" id="modelDot"></span><span id="model">Connecting…</span></span>
-  <a class="ghost" id="updatesLink" href="/updates" title="New laws, forms and deadlines, with official links">Tax updates</a>
-  <button class="ghost" id="newChat" type="button">New chat</button>
-  <div id="account"></div>
 </header>
-<div class="disclaimer">Educational tool, not certified tax advice. Check the figures on incometax.gov.in before you file. Details you enter are stored on this server and sent to the AI provider; don't share anything you wouldn't want stored. <a href="/privacy">Privacy notice</a> · <a href="/updates">Tax updates</a></div>
-<nav id="tabs" aria-label="Views">
+<nav id="tabs" class="glide" aria-label="Views">
+  <span class="pill" aria-hidden="true"></span>
   <button type="button" data-view="chat" class="on" aria-pressed="true">Chat</button>
   <button type="button" data-view="panel" aria-pressed="false">Your tax <span class="badge" id="badge" hidden></span></button>
 </nav>
@@ -229,11 +324,11 @@
     <form id="composer">
       <div class="composer-box">
         <input type="file" id="file" accept="application/pdf" hidden>
-        <button class="icon-btn" type="button" id="attach" title="Upload your Form 16 (PDF)">📎 Form 16</button>
+        <button class="icon-btn" type="button" id="attach" title="Upload your Form 16 (PDF)"><span aria-hidden="true">📎</span> Form 16</button>
         <textarea id="input" rows="1" placeholder="Tell me about your income…" autocomplete="off" aria-label="Message"></textarea>
-        <button class="send" id="send" type="submit">Send</button>
+        <button class="send magnet" id="send" type="submit">Send</button>
       </div>
-      <p class="hint-line">Enter to send · Shift+Enter for a new line</p>
+      <p class="fine"><span class="ai-status" title="The AI model writing the replies"><span class="dot" id="modelDot"></span><span id="model">Connecting…</span></span><span>Educational tool, not certified tax advice</span><a href="/privacy">Privacy</a><a href="/updates">Tax updates</a></p>
     </form>
   </section>
 
@@ -256,6 +351,95 @@ let sessionId = null;          // a new conversation per page load (history live
 let busy = false;
 let breakdownTab = null;
 const state = {};              // latest engine result per tool, plus the profile it used
+
+/* ---------------- motion ---------------- */
+// Every effect here is decoration on top of working controls: with reduced motion turned
+// on in the system settings, they all switch off and the page behaves the same, instantly.
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const finePointer = matchMedia("(hover: hover) and (pointer: fine)").matches;
+const sleep = (ms) => new Promise((r) => setTimeout(r, reduced ? 0 : ms));
+
+// Tab pill glide: the pill's leading edge moves first and the trailing edge catches up,
+// so it stretches toward the new tab and then settles.
+function glide(container, target, instant = false) {
+  const pill = container && container.querySelector(":scope > .pill");
+  if (!pill || !target || !target.offsetWidth) return;
+  const left = target.offsetLeft, right = container.clientWidth - left - target.offsetWidth;
+  const was = parseFloat(pill.style.left);
+  const dir = Number.isNaN(was) ? 0 : Math.sign(left - was);
+  const ease = "cubic-bezier(.3, .7, .2, 1)";
+  pill.style.transition = instant || reduced || !dir ? "none"
+    : `left .36s ${ease} ${dir > 0 ? ".08s" : "0s"}, right .36s ${ease} ${dir < 0 ? ".08s" : "0s"}`;
+  pill.style.left = left + "px"; pill.style.right = right + "px";
+}
+
+// Magnetic buttons: the button leans toward the pointer while it hovers (mouse only).
+function magnetic(el) {
+  if (!el || !finePointer || reduced || el.dataset.magnetic) return;
+  el.dataset.magnetic = "1"; el.classList.add("magnetic");
+  el.addEventListener("pointermove", (e) => {
+    if (el.classList.contains("morphing")) return;
+    const r = el.getBoundingClientRect();
+    el.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * .2}px, ${(e.clientY - r.top - r.height / 2) * .3}px)`;
+  });
+  el.addEventListener("pointerleave", () => { el.style.transform = ""; });
+}
+
+// Button to progress: the button shrinks into a bar, fills while the work runs, reaches
+// 100% when it is done, then morphs back into the button.
+async function withProgress(btn, work) {
+  if (!btn || reduced) return work();
+  const width = btn.offsetWidth;
+  btn.style.transform = ""; btn.style.width = width + "px"; btn.style.setProperty("--p", "0%");
+  btn.classList.add("morphing");
+  requestAnimationFrame(() => { btn.classList.add("as-bar"); btn.style.width = "180px"; requestAnimationFrame(() => btn.style.setProperty("--p", "75%")); });
+  try { return await work(); }
+  finally {
+    btn.style.setProperty("--p", "100%"); await sleep(420);
+    btn.classList.remove("as-bar"); btn.style.width = width + "px"; await sleep(320);
+    btn.classList.remove("morphing"); btn.style.width = ""; btn.style.removeProperty("--p");
+  }
+}
+
+// Skeleton handoff: a shimmering placeholder while the engine runs; the real content is
+// then revealed by the same sweep instead of swapping in all at once.
+const skeleton = () => `<div class="card" aria-busy="true" aria-label="Calculating"><div class="sk w40"></div><div class="sk h"></div><div class="sk w70"></div><div class="sk"></div><div class="sk"></div></div>`;
+function reveal(...els) {
+  if (reduced) return;
+  for (const el of els) {
+    if (!el) continue;
+    el.classList.remove("reveal"); void el.offsetWidth; el.classList.add("reveal");
+    el.addEventListener("animationend", () => el.classList.remove("reveal"), { once: true });
+  }
+}
+
+// Hold to delete: a destructive action needs a deliberate press-and-hold, not a stray click.
+// Works with mouse, touch, and keyboard (hold Space or Enter).
+function holdToConfirm(btn, ms, onDone) {
+  const fill = btn.querySelector(".hold-fill"), label = btn.querySelector(".hold-label"), idle = label.textContent;
+  let raf = 0, t0 = 0, done = false;
+  const tick = (now) => {
+    const p = Math.min((now - t0) / ms, 1);
+    fill.style.transform = `scaleX(${p})`;
+    if (p < 1) { raf = requestAnimationFrame(tick); return; }
+    done = true; btn.classList.remove("holding"); label.textContent = "Deleting…"; onDone();
+  };
+  const start = (e) => {
+    if (done || e.repeat || btn.classList.contains("holding")) return;
+    e.preventDefault(); t0 = performance.now(); btn.classList.add("holding");
+    label.textContent = "Keep holding…"; raf = requestAnimationFrame(tick);
+  };
+  const stop = () => {
+    if (done || !btn.classList.contains("holding")) return;
+    cancelAnimationFrame(raf); btn.classList.remove("holding");
+    fill.style.transform = "scaleX(0)"; label.textContent = idle;
+  };
+  btn.addEventListener("pointerdown", start);
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) btn.addEventListener(ev, stop);
+  btn.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") start(e); });
+  btn.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") stop(); });
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());   // long-press menu on phones
+}
 
 /* ---------------- formatting ---------------- */
 const inr = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
@@ -337,7 +521,12 @@ function showView(view) {
     const on = b.dataset.view === view;
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
   }
-  if (view === "panel") { $("#badge").hidden = true; $("#panel").scrollTop = 0; }
+  glide($("#tabs"), $(`#tabs button[data-view="${view}"]`));
+  if (view === "panel") {
+    $("#badge").hidden = true; $("#panel").scrollTop = 0;
+    const seg = $("#results .seg");          // was hidden, so its pill could not be measured
+    if (seg) glide(seg, $("button.on", seg), true);
+  }
   else scrollDown();
 }
 // New figures arrived while the user is reading the chat: put a dot on the results tab.
@@ -383,20 +572,28 @@ function showTyping() {
   return () => { clearTimeout(timer); row.remove(); };
 }
 function greet() {
-  addBot(md("Hi! Tell me about your income and I'll compare the **old and new tax regimes**, point out deductions you may be missing, and explain what you need to file.\n\nYou can also upload your Form 16, or fill in **Your details** " + (narrow.matches ? "under the **Your tax** tab." : "on the right.")));
-  const s = document.createElement("div");
-  s.className = "starters";
-  for (const q of [
-    "I earn ₹12 lakh a year, all basic salary. Which regime is better?",
-    "My salary is ₹18 lakh with ₹4 lakh HRA. I pay ₹30,000 rent a month in Mumbai and invest ₹1.5 lakh in 80C.",
-    "Do I need to file a return this year, and which ITR form?",
+  const w = document.createElement("div");
+  w.className = "welcome";
+  w.innerHTML = `<span class="eyebrow">Assessment Year 2026-27 · Old vs new regime</span>
+    <h2>Find out which tax regime <em>saves you more</em></h2>
+    <p class="lead">Tell me about your income in plain words, or upload your Form 16. I'll compare both regimes, point out deductions you may be missing, and explain what you need to file. Prefer a form? Fill in <b>Your details</b> ${narrow.matches ? "under the <b>Your tax</b> tab" : "on the right"}.</p>
+    <div class="starters"></div>
+    <ul class="trust"><li>Every figure from a tested tax engine, never the AI</li><li>Both regimes, side by side</li><li>No ads, no tracking</li></ul>
+    <p class="notice">What you type is stored on this server and sent to the AI provider to write replies, so don't share anything you wouldn't want stored. <a href="/privacy">Privacy notice</a></p>`;
+  const starters = $(".starters", w);
+  for (const [icon, title, text, action] of [
+    ["₹", "Quick comparison", "I earn ₹12 lakh a year, all basic salary. Which regime is better?"],
+    ["⌂", "With rent and 80C", "My salary is ₹18 lakh with ₹4 lakh HRA. I pay ₹30,000 rent a month in Mumbai and invest ₹1.5 lakh in 80C."],
+    ["✓", "Do I need to file?", "Do I need to file a return this year, and which ITR form?"],
+    ["↑", "Upload Form 16", "Read the figures from your Form 16 PDF, then confirm them.", () => fileInput.click()],
   ]) {
     const b = document.createElement("button");
-    b.type = "button"; b.textContent = q;
-    b.onclick = () => send(q);
-    s.appendChild(b);
+    b.type = "button";
+    b.innerHTML = `<b><i aria-hidden="true">${icon}</i>${esc(title)}</b><span>${esc(text)}</span>`;
+    b.onclick = action || (() => send(text));
+    starters.appendChild(b);
   }
-  log.appendChild(s);
+  log.appendChild(w);
 }
 
 /* ---------------- API ---------------- */
@@ -425,6 +622,8 @@ function setBusy(on) {
 async function runTurn(makeRequest) {
   setBusy(true);
   const stopTyping = showTyping();
+  const placeholder = !state.compare_regimes && !state.calculate_tax;
+  if (placeholder) $("#summary").innerHTML = skeleton();
   try {
     let data;
     try {
@@ -452,9 +651,11 @@ async function runTurn(makeRequest) {
       state[r.tool] = r.result;
       if (r.profile) state.profile = r.profile;
     }
-    if (tools.length) { renderPanel(); fillForm(state.profile); flagResults(); }
+    if (tools.length) { renderPanel(true); fillForm(state.profile); flagResults(); }
+    else if (placeholder) renderPanel();
   } catch (e) {
     stopTyping();
+    if (placeholder) renderPanel();
     addError(e.message, () => runTurn(makeRequest));
   } finally {
     setBusy(false);
@@ -464,13 +665,13 @@ async function runTurn(makeRequest) {
 function send(text) {
   text = text.trim();
   if (busy || !text) return;
-  log.querySelector(".starters")?.remove();
+  log.querySelector(".welcome")?.remove();
   addUser(text);
   runTurn((id) => postJSON(`/chat/${id}/messages`, { message: text }));
 }
 function upload(file) {
   if (busy || !file) return;
-  log.querySelector(".starters")?.remove();
+  log.querySelector(".welcome")?.remove();
   addUser("📎 " + file.name);
   runTurn((id) => { const fd = new FormData(); fd.append("file", file); return api(`/chat/${id}/form16`, { method: "POST", body: fd }); });
 }
@@ -505,7 +706,7 @@ function buildForm() {
   let html = `<fieldset><legend>About you</legend><div class="grid">
       <div class="field"><label for="age">Age</label><select id="age" name="age_category">
         <option value="below_60">Below 60</option><option value="senior_60_to_80">60 to 80</option><option value="super_senior_80_plus">80 or above</option></select></div>
-      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" name="salary.lives_in_metro"> I live in Delhi, Mumbai, Kolkata or Chennai</label></div>
+      <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" class="switch" role="switch" name="salary.lives_in_metro"> I live in Delhi, Mumbai, Kolkata or Chennai</label></div>
     </div></fieldset>`;
   for (const g of FIELDS) {
     html += `<fieldset><legend>${g.group}</legend><div class="grid">`;
@@ -516,12 +717,13 @@ function buildForm() {
         <small data-for="${path}" data-help="${esc(help || "")}">${esc(help || "")}</small></div>`;
     }
     html += `</div>`;
-    if (g.group.startsWith("Deductions")) html += `<label class="check" style="margin-top:8px"><input type="checkbox" name="deductions.parents_are_senior"> My parents are senior citizens (60+)</label>`;
+    if (g.group.startsWith("Deductions")) html += `<label class="check" style="margin-top:8px"><input type="checkbox" class="switch" role="switch" name="deductions.parents_are_senior"> My parents are senior citizens (60+)</label>`;
     html += `</fieldset>`;
   }
   html += `<div class="form-actions"><button class="send" type="submit" id="calcBtn">Calculate</button>
     <span class="form-note">Runs the tax engine directly. No AI involved, so it's instant.</span></div><div class="form-error" id="formError"></div>`;
   f.innerHTML = html;
+  magnetic($("#calcBtn", f));
   f.addEventListener("input", (e) => {
     if (e.target.closest(".money")) {
       e.target.value = e.target.value.replace(/[^\d]/g, "");
@@ -563,8 +765,11 @@ function updateDetailsLine(profile) {
 async function calculateFromForm() {
   const profile = readForm();
   $("#formError").textContent = "";
+  const btn = $("#calcBtn");
+  $("#summary").innerHTML = skeleton();
   setBusy(true);
   try {
+    await withProgress(btn, async () => {
     const id = await ensureSession();
     await api(`/sessions/${id}/profile`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
     const link = `?session_id=${id}`;   // links these engine runs to the session's audit trail
@@ -576,9 +781,11 @@ async function calculateFromForm() {
     if (state.check_filing_requirements) state.check_filing_requirements = await postJSON("/filing-requirements" + q(cmp.recommended), profile);
     if (state.prepare_return) state.prepare_return = await postJSON("/return-draft" + q(state.prepare_return.regime), profile);
     breakdownTab = cmp.recommended;
-    renderPanel(); updateDetailsLine(profile);
+    });
+    renderPanel(true); updateDetailsLine(profile);
     $("#panel").scrollTo({ top: 0, behavior: "smooth" });
   } catch (e) {
+    renderPanel();
     $("#formError").textContent = "Couldn't calculate: " + e.message;
   } finally {
     setBusy(false);
@@ -586,7 +793,8 @@ async function calculateFromForm() {
 }
 
 /* ---------------- results panel ---------------- */
-const chips = (list) => list && list.length ? `<div class="chips">${list.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>` : "";
+const chips = (list) => list && list.length
+  ? `<details class="rules"><summary>Rules applied (${list.length})</summary><div class="chips">${list.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div></details>` : "";
 
 function summaryCard(cmp) {
   const win = cmp.recommended, lose = win === "new" ? "old" : "new";
@@ -603,7 +811,7 @@ function summaryCard(cmp) {
     </div>`;
   };
   const saved = num(cmp.tax_saved);
-  return `<div class="card">
+  return `<div class="card result">
     <div class="hero-label">You pay the least under the <b>${regimeName(win).toLowerCase()}</b></div>
     <div class="hero num">${money(w.total_tax)}</div>
     <div class="hero-sub">${saved > 0 ? `That's <b>${money(saved)}</b> less than the ${regimeName(lose).toLowerCase()}.` : "Both regimes cost the same for you."} Effective rate ${num(w.effective_rate_percent).toFixed(2)}%.</div>
@@ -637,11 +845,12 @@ function breakdownTable(b) {
   return `<table class="kv">${rows}</table>${chips(b.citations)}`;
 }
 
-function renderPanel() {
+let shownTab = null;            // the regime tab shown last, so the pill can glide from it
+function renderPanel(fresh = false) {
   const cmp = state.compare_regimes, single = state.calculate_tax;
   $("#summary").innerHTML = cmp ? summaryCard(cmp)
     : single ? `<div class="card"><div class="hero-label">${regimeName(single.regime)}</div><div class="hero num">${money(single.total_tax)}</div><div class="hero-sub">Effective rate ${num(single.effective_rate_percent).toFixed(2)}%</div></div>`
-    : `<div class="card empty"><b>No calculation yet</b>Chat with the assistant, upload a Form 16, or fill in your details below.</div>`;
+    : `<div class="card empty"><div class="empty-icon" aria-hidden="true">₹</div><b>Your numbers will appear here</b>Chat with the assistant, upload a Form 16, or fill in your details below.</div>`;
   $("#detailsCard").open = !cmp && !single;
 
   const parts = [];
@@ -649,7 +858,7 @@ function renderPanel() {
     breakdownTab ??= cmp.recommended;
     const b = breakdownTab === "old" ? cmp.old_regime : cmp.new_regime;
     parts.push(`<div class="card"><h3>How it's calculated</h3>
-      <div class="seg" role="tablist">${["new", "old"].map((k) => `<button type="button" role="tab" aria-selected="${k === breakdownTab}" data-tab="${k}" class="${k === breakdownTab ? "on" : ""}">${regimeName(k)}</button>`).join("")}</div>
+      <div class="seg glide" role="tablist"><span class="pill" aria-hidden="true"></span>${["new", "old"].map((k) => `<button type="button" role="tab" aria-selected="${k === breakdownTab}" data-tab="${k}" class="${k === breakdownTab ? "on" : ""}">${regimeName(k)}</button>`).join("")}</div>
       ${breakdownTable(b)}</div>`);
   } else if (single) {
     parts.push(`<div class="card"><h3>How it's calculated</h3>${breakdownTable(single)}</div>`);
@@ -699,6 +908,14 @@ function renderPanel() {
 
   $("#results").innerHTML = parts.join("");
   $("#results").querySelectorAll("[data-tab]").forEach((btn) => btn.onclick = () => { breakdownTab = btn.dataset.tab; renderPanel(); });
+  const seg = $("#results .seg");
+  if (seg) {
+    const now = $(`[data-tab="${breakdownTab}"]`, seg);
+    glide(seg, $(`[data-tab="${shownTab}"]`, seg) || now, true);
+    requestAnimationFrame(() => glide(seg, now));
+    shownTab = breakdownTab;
+  } else shownTab = null;
+  if (fresh) reveal($("#summary"), $("#results"));
 }
 
 /* ---------------- wiring ---------------- */
@@ -730,6 +947,7 @@ async function renderAccount() {
   if (!me.enabled) { box.innerHTML = ""; return; }
   if (!me.user) {
     box.innerHTML = `<a class="ghost" href="/auth/login" title="Optional: higher message limits, and download or delete your data">Sign in</a>`;
+    magnetic($("a", box));
     return;
   }
   const email = me.user.email;
@@ -740,26 +958,36 @@ async function renderAccount() {
       <a role="menuitem" href="/account/data" download>Download my data</a>
       <a role="menuitem" href="/privacy">Privacy notice</a>
       <button role="menuitem" type="button" data-act="logout">Sign out</button>
-      <button role="menuitem" type="button" class="danger" data-act="delete">Delete my account…</button>
+      <button role="menuitem" type="button" class="danger hold" data-act="delete" title="Deletes your account, sessions, calculations and chats. Download your data first if you want a copy."><span class="hold-fill"></span><span class="hold-label">Hold to delete account</span></button>
     </div>`;
   const btn = $(".me-btn", box), menu = $(".menu", box);
-  const open = (on) => { menu.hidden = !on; btn.setAttribute("aria-expanded", on); };
-  btn.onclick = (e) => { e.stopPropagation(); open(menu.hidden); };
+  // Origin-aware: the menu grows out of the button that opened it.
+  const open = (on) => {
+    btn.setAttribute("aria-expanded", on);
+    if (on) {
+      menu.hidden = false;
+      const b = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();
+      menu.style.transformOrigin = `${b.left + b.width / 2 - m.left}px ${b.top + b.height / 2 - m.top}px`;
+      requestAnimationFrame(() => menu.classList.add("open"));
+    } else if (menu.classList.contains("open")) {
+      menu.classList.remove("open");
+      setTimeout(() => { if (!menu.classList.contains("open")) menu.hidden = true; }, reduced ? 0 : 200);
+    }
+  };
+  btn.onclick = (e) => { e.stopPropagation(); open(!menu.classList.contains("open")); };
   document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
   $("[data-act=logout]", box).onclick = async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
     location.href = "/";
   };
-  $("[data-act=delete]", box).onclick = async () => {
-    open(false);
-    if (!confirm(`Delete the account ${email} and everything stored with it: your sessions, calculations and chats?\n\nThis cannot be undone. You may want to download your data first.`)) return;
+  holdToConfirm($("[data-act=delete]", box), 1600, async () => {
     try {
       await api("/account", { method: "DELETE" });
       alert("Your account and all its data have been deleted.");
       location.href = "/";
-    } catch (e) { addError("Could not delete the account: " + e.message); }
-  };
+    } catch (e) { open(false); addError("Could not delete the account: " + e.message); }
+  });
 }
 // Coming back from a sign-in that did not finish: say why, then tidy the address bar.
 function showLoginProblem() {
@@ -770,11 +998,19 @@ function showLoginProblem() {
 }
 log.addEventListener("click", (e) => { if (e.target.closest(".to-panel")) showView("panel"); });
 
-api("/chat/info").then((i) => { $("#model").textContent = i.model; $("#modelDot").classList.add("ok"); })
+api("/chat/info").then((i) => { $("#model").textContent = String(i.model).split("/").pop(); $("#modelDot").classList.add("ok"); })
   .catch(() => { $("#model").textContent = "AI unavailable"; $("#modelDot").classList.add("bad"); });
 buildForm();
 renderPanel();
 greet();
+magnetic(sendBtn);
+// Centred nav: the pill sits on the current page and glides to whichever link is hovered.
+const topnav = $("#topnav"), current = $("a.on", topnav);
+glide(topnav, current, true);
+for (const a of topnav.querySelectorAll("a")) a.addEventListener("pointerenter", () => glide(topnav, a));
+topnav.addEventListener("pointerleave", () => glide(topnav, current));
+glide($("#tabs"), $("#tabs button.on"), true);
+addEventListener("resize", () => { glide(topnav, current, true); glide($("#tabs"), $("#tabs button.on"), true); });
 showLoginProblem();
 renderAccount();
 focusInput();
