@@ -184,3 +184,23 @@ def test_deploy_backs_up_before_it_releases() -> None:
     body = text.split("main() {", 1)[1]
     assert body.index("backup_before_deploy") < body.index('release "$sha"')
     assert "nothing was deployed" in body
+
+
+def test_deploy_scripts_are_executable_in_git() -> None:
+    """The server runs what git checks out. A script stored as 100644 cannot be run
+    directly ("Permission denied"), which once slipped through when an index reset
+    dropped a chmod. deploy.sh and cron call backup.sh through bash anyway; this keeps
+    the modes right for people running them by hand."""
+    out = subprocess.run(["git", "ls-files", "-s", "deploy/"], cwd=ROOT, capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout:
+        pytest.skip("not a git checkout")
+    modes = {line.split("\t")[1]: line.split()[0] for line in out.stdout.splitlines()}
+    scripts = {path: mode for path, mode in modes.items() if path.endswith(".sh")}
+    assert scripts and all(mode == "100755" for mode in scripts.values()), scripts
+
+
+def test_backup_runs_through_bash_not_the_executable_bit() -> None:
+    text = (DEPLOY / "deploy.sh").read_text()
+    assert "bash deploy/backup.sh pre-deploy" in text
+    assert "/bin/bash $PWD/deploy/backup.sh nightly" in text
+    assert "[ ! -x deploy/backup.sh ]" not in text

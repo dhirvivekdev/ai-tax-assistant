@@ -98,13 +98,14 @@ through_proxy() {
 
 backup_before_deploy() {
     # A brand-new server has no database yet, and a commit from before backups existed
-    # has no backup script: nothing to back up with, so go ahead.
-    if [ ! -x deploy/backup.sh ] || ! docker compose ps --status running --services 2>/dev/null | grep -qx db; then
+    # has no backup script: nothing to back up with, so go ahead. The script is run
+    # through bash, so a lost executable bit cannot make this step skip itself.
+    if [ ! -f deploy/backup.sh ] || ! docker compose ps --status running --services 2>/dev/null | grep -qx db; then
         echo "-- no running database (or no backup script) yet: skipping the backup"
         return 0
     fi
     echo "-- backing up the database"
-    deploy/backup.sh pre-deploy
+    bash deploy/backup.sh pre-deploy
 }
 
 # Cron runs commands on a schedule. The line is added once and kept: the crontab is set up
@@ -112,7 +113,7 @@ backup_before_deploy() {
 # The server's clock is in IST (setup-server.sh), so 02:30 means 02:30 in India: a quiet hour.
 schedule_nightly_backup() {
     local line current
-    line="30 2 * * * $PWD/deploy/backup.sh nightly >> \$HOME/backups/backup.log 2>&1"
+    line="30 2 * * * /bin/bash $PWD/deploy/backup.sh nightly >> \$HOME/backups/backup.log 2>&1"
     mkdir -p "$HOME/backups" && chmod 700 "$HOME/backups"
     current="$(crontab -l 2>/dev/null || true)"
     if ! grep -qF "deploy/backup.sh nightly" <<< "$current"; then

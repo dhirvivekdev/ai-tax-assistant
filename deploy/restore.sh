@@ -80,7 +80,7 @@ production() {
     fi
 
     echo "-- backing up the current database first"
-    "$APP_DIR/deploy/backup.sh" pre-restore
+    bash "$APP_DIR/deploy/backup.sh" pre-restore
 
     trap 'echo "== RESTORE FAILED. The app may be stopped. Put the pre-restore backup back with: deploy/restore.sh production ~/backups/<newest pre-restore file>" >&2' ERR
     echo "-- stopping the app"
