@@ -268,6 +268,11 @@ HTTPS: step by step in [deploy/DEPLOY.md](deploy/DEPLOY.md).
   container registry and [deploy/deploy.sh](deploy/deploy.sh) releases it on the server
   over a key that can do nothing else, waits for health checks, and rolls back if the
   new version isn't healthy.
+- **Backups and recovery** ([deploy/RUNBOOK.md](deploy/RUNBOOK.md)): every deploy dumps the
+  database first (no backup, no deploy), and cron dumps it nightly, keeping 14 days.
+  [deploy/restore.sh](deploy/restore.sh) `check` proves a dump restores into a scratch
+  database without touching live data; `production` replaces the live database after
+  backing it up. Known gap: the dumps stay on the server's own disk.
 
 ## Accounts and privacy
 
@@ -398,7 +403,7 @@ ai-tax-assistant/
 ├── compose.yaml, Dockerfile   # the containers (see Run in Docker)
 ├── Caddyfile                  # the proxy / load balancer
 ├── compose.prod.yaml          # production changes (ports 80/443, HTTPS)
-├── deploy/                    # server setup script, production Caddyfile, DEPLOY.md
+├── deploy/                    # server setup, deploy/backup/restore scripts, Caddyfile, DEPLOY.md, RUNBOOK.md
 ├── assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine
@@ -435,7 +440,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 306 passing** (more when the storage and account tests also run against
+**Test suite: 321 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 

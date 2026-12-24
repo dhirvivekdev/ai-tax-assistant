@@ -203,6 +203,9 @@ the server's output. To release or roll back to a specific commit by hand:
 cd ~/app && git fetch && deploy/deploy.sh <40-character commit ID>
 ```
 
+Every deploy backs up the database first, and the first deploy also schedules a nightly
+backup. Backups, restore drills, restores and rollbacks are in [RUNBOOK.md](RUNBOOK.md).
+
 ## Google sign-in (optional, once)
 
 Sign-in is off until the server has a Google "OAuth client": an id and secret that
@@ -245,6 +248,8 @@ site's address by even one character (http vs https, a trailing slash, www).
 | `docker compose logs -f app` | Follow both app copies' output |
 | `docker compose restart app` | Restart the app copies |
 | `docker compose exec db psql -U tax -d tax` | Look inside the database |
+| `deploy/backup.sh` | Back up the database now (see RUNBOOK.md) |
+| `deploy/restore.sh check <dump>` | Prove a backup restores, without touching live data |
 | `docker system df` | Disk used by images, containers and volumes |
 | `sudo ufw status` | Firewall rules |
 | `sudo fail2ban-client status sshd` | Addresses banned for SSH guessing |

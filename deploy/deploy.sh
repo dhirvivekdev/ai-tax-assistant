@@ -10,11 +10,17 @@
 #   ~/app/deploy/deploy.sh <40-character commit ID>
 #
 # Steps:
+#   0. back up the database (deploy/backup.sh): the new release may migrate it
 #   1. check out the commit's files (compose files, Caddyfile, this script)
 #   2. download that commit's image from the registry
 #   3. start it, run migrations, and wait until every container reports healthy
 #   4. ask for /health through Caddy and HTTPS, as a visitor would
 #   5. if any step fails, put the previous commit back the same way
+#   6. make sure the nightly backup is scheduled (cron)
+#
+# Rolling back puts the previous CODE back, not the previous DATA. That is safe because
+# every migration must keep working with the release before it (see RUNBOOK.md,
+# "Migrations and rollback"); the step-0 backup is the last resort.
 #
 # Everything runs inside main(), which bash reads completely before starting. That
 # matters because step 1 rewrites this very file, and bash otherwise reads a script
@@ -39,8 +45,15 @@ main() {
     previous="$(sed -n 's/^IMAGE_TAG=//p' .env)"
     echo "== deploying $sha (running now: ${previous:-nothing recorded})"
 
+    # No backup, no deploy: a migration must never run without a way back.
+    if ! backup_before_deploy; then
+        echo "== FAILED to back up the database, so nothing was deployed" >&2
+        exit 1
+    fi
+
     if release "$sha"; then
         echo "== deployed $sha"
+        schedule_nightly_backup || echo "== warning: could not schedule the nightly backup" >&2
         # Delete images not used for 3 days, keeping recent ones for a quick rollback.
         docker image prune -af --filter "until=72h" >/dev/null
         exit 0
@@ -81,6 +94,31 @@ through_proxy() {
     done
     echo "https://$domain/health did not answer" >&2
     return 1
+}
+
+backup_before_deploy() {
+    # A brand-new server has no database yet, and a commit from before backups existed
+    # has no backup script: nothing to back up with, so go ahead.
+    if [ ! -x deploy/backup.sh ] || ! docker compose ps --status running --services 2>/dev/null | grep -qx db; then
+        echo "-- no running database (or no backup script) yet: skipping the backup"
+        return 0
+    fi
+    echo "-- backing up the database"
+    deploy/backup.sh pre-deploy
+}
+
+# Cron runs commands on a schedule. The line is added once and kept: the crontab is set up
+# by every deploy, so a rebuilt server gets its backups without anyone remembering to.
+# The server's clock is in IST (setup-server.sh), so 02:30 means 02:30 in India: a quiet hour.
+schedule_nightly_backup() {
+    local line current
+    line="30 2 * * * $PWD/deploy/backup.sh nightly >> \$HOME/backups/backup.log 2>&1"
+    mkdir -p "$HOME/backups" && chmod 700 "$HOME/backups"
+    current="$(crontab -l 2>/dev/null || true)"
+    if ! grep -qF "deploy/backup.sh nightly" <<< "$current"; then
+        printf '%s\n%s\n' "$current" "$line" | sed '/^$/d' | crontab -
+        echo "-- scheduled the nightly backup (02:30)"
+    fi
 }
 
 # Set NAME=value in .env, adding the line if it isn't there.
