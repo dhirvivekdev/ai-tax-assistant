@@ -204,3 +204,32 @@ def test_backup_runs_through_bash_not_the_executable_bit() -> None:
     assert "bash deploy/backup.sh pre-deploy" in text
     assert "/bin/bash $PWD/deploy/backup.sh nightly" in text
     assert "[ ! -x deploy/backup.sh ]" not in text
+
+
+def test_deploy_keeps_exactly_one_current_cron_line(tmp_path: Path) -> None:
+    """Runs deploy.sh's schedule_nightly_backup against a fake crontab: it adds the line,
+    replaces an outdated one, keeps other people's lines, and never duplicates."""
+    text = (DEPLOY / "deploy.sh").read_text()
+    func = "schedule_nightly_backup() {" + text.split("schedule_nightly_backup() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "crontab"
+    fake.write_text('#!/usr/bin/env bash\nf="$HOME/crontab.txt"\n'
+                    'if [ "$1" = "-l" ]; then [ -f "$f" ] && cat "$f" || exit 1; else cat > "$f"; fi\n', newline="\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    script = tmp_path / "run.sh"
+    script.write_text(func + 'cd /app-dir 2>/dev/null || true\nPWD=/app; schedule_nightly_backup\n', newline="\n")
+    env = {**os.environ, "HOME": _posix(tmp_path),
+           "PATH": _posix(bin_dir) + (":/usr/bin:/bin" if sys.platform == "win32" else os.pathsep + os.environ["PATH"])}
+    tab = tmp_path / "crontab.txt"
+
+    def lines() -> list[str]:
+        subprocess.run([BASH, _posix(script)], env=env, check=True, capture_output=True)
+        return tab.read_text().splitlines()
+
+    first = lines()
+    assert len(first) == 1 and first[0].startswith("30 2 * * * /bin/bash /app/deploy/backup.sh nightly")
+    assert lines() == first                                   # run again: unchanged
+    tab.write_text("0 5 * * 1 echo mine\n30 2 * * * /app/deploy/backup.sh nightly >> x 2>&1\n")
+    upgraded = lines()
+    assert upgraded == ["0 5 * * 1 echo mine", first[0]]      # old line replaced, other kept

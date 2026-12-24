@@ -108,18 +108,22 @@ backup_before_deploy() {
     bash deploy/backup.sh pre-deploy
 }
 
-# Cron runs commands on a schedule. The line is added once and kept: the crontab is set up
-# by every deploy, so a rebuilt server gets its backups without anyone remembering to.
+# Cron runs commands on a schedule. Every deploy makes the crontab hold exactly this line
+# (adding it, or replacing an older version of it, and leaving any other lines alone), so a
+# rebuilt server gets its backups without anyone remembering to, and a change to the line
+# here reaches the server with the next deploy.
 # The server's clock is in IST (setup-server.sh), so 02:30 means 02:30 in India: a quiet hour.
 schedule_nightly_backup() {
-    local line current
+    local line current others
     line="30 2 * * * /bin/bash $PWD/deploy/backup.sh nightly >> \$HOME/backups/backup.log 2>&1"
     mkdir -p "$HOME/backups" && chmod 700 "$HOME/backups"
     current="$(crontab -l 2>/dev/null || true)"
-    if ! grep -qF "deploy/backup.sh nightly" <<< "$current"; then
-        printf '%s\n%s\n' "$current" "$line" | sed '/^$/d' | crontab -
-        echo "-- scheduled the nightly backup (02:30)"
+    if grep -qxF "$line" <<< "$current"; then
+        return 0
     fi
+    others="$(grep -vF "deploy/backup.sh nightly" <<< "$current" || true)"
+    printf '%s\n%s\n' "$others" "$line" | sed '/^$/d' | crontab -
+    echo "-- scheduled the nightly backup (02:30)"
 }
 
 # Set NAME=value in .env, adding the line if it isn't there.

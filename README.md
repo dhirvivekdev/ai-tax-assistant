@@ -440,7 +440,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 321 passing** (more when the storage and account tests also run against
+**Test suite: 324 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 
