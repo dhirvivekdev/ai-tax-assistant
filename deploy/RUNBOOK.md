@@ -145,3 +145,4 @@ Backups.
 
 | Date | Backup tested | Result | Notes |
 |---|---|---|---|
+| 2026-12-25 | `tax-20261225-015435-manual.dump` (20 KB) | Passed | First drill. All 5 tables restored and matched live (18 chat sessions, 26 calculations); schema 0002 in both; scratch database removed afterwards. |
