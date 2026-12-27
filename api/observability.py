@@ -50,6 +50,7 @@ ALLOWED_FIELDS = {
     # telemetry
     "kind", "model", "purpose", "outcome", "attempt", "status_code", "error_type", "latency_ms",
     "prompt_tokens", "completion_tokens", "total_tokens", "tool", "ok",
+    "action", "reason", "count",
     # errors and health
     "frames", "checks",
 }
@@ -126,7 +127,8 @@ def _log_sink(event: telemetry.Event) -> None:
     fields = telemetry.as_dict(event)
     fields.pop("session_id", None)                 # never in logs (see the module docstring)
     fields.pop("request_id", None)                 # the formatter adds it from the context
-    level = logging.WARNING if fields.get("outcome") == "error" or fields.get("ok") is False else logging.INFO
+    failed = fields.get("outcome") == "error" or fields.get("ok") is False or fields.get("action") == "fallback"
+    level = logging.WARNING if failed else logging.INFO
     log.log(level, fields["kind"], extra=fields)
 
 
@@ -136,8 +138,10 @@ def _db_sink(event: telemetry.Event) -> None:
     fields = telemetry.as_dict(event)
     if isinstance(event, telemetry.ModelCall):
         db.record_llm_call(fields)
-    else:
+    elif isinstance(event, telemetry.ToolCall):
         db.record_tool_call(fields)
+    # TurnEvents go to the log only: they are rare, and a table for them can wait until
+    # the admin dashboard (Phase 7) needs one.
 
 
 def route_of(request: Request) -> str:

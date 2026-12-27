@@ -1,0 +1,214 @@
+# Does the model turn the user's words into the right profile, field by field?
+# Amounts are annual rupees. salary.gross = basic + HRA + other allowances: used where the
+# user gave one salary figure, since it does not matter which component holds it.
+# The engine applies every cap, so the model must pass amounts as the user stated them
+# (2.5 lakh of 80C stays 250000; capping it is the engine's job, not the model's).
+category: arguments
+cases:
+  - id: ar-001
+    turns: ["I earn 18 lakh a year. Which regime is better?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1800000}
+  - id: ar-002
+    turns: ["My salary is 1.5 lakh per month. Old or new regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1800000}
+  - id: ar-003
+    turns: ["I make ₹95k a month. Which regime suits me?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1140000}
+  - id: ar-004
+    turns: ["Annual salary 12.75 lakh. Compare the regimes for me."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1275000}
+  - id: ar-005
+    turns: ["18,50,000 salary. Which regime is cheaper?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1850000}
+  - id: ar-006
+    turns: ["My gross salary is 15 LPA. Which regime should I go for?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1500000}
+  - id: ar-007
+    turns: ["I earn 1.2 crore a year in salary. Compare both regimes."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 12000000}
+  - id: ar-008
+    turns: ["Salary 20 lakh, and I invest 1.5 lakh in PPF. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2000000, deductions.section_80c: 150000}
+  - id: ar-009
+    turns: ["Salary 14L. ELSS 60k, LIC premium 40k and PPF 50k this year. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1400000, deductions.section_80c: 150000}
+  - id: ar-010
+    turns: ["I earn 16 lakh and put 2.5 lakh into 80C investments. Compare the regimes."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1600000, deductions.section_80c: 250000}
+  - id: ar-011
+    turns: ["Salary 19 lakh, health insurance for my wife, kids and me costs 25,000 a year. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1900000, deductions.section_80d_self_family: 25000}
+  - id: ar-012
+    turns: ["Salary 21 lakh. I pay 30k a year for my parents' health insurance; they are 68 and 64. Old or new?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2100000, deductions.section_80d_parents: 30000, deductions.parents_are_senior: true}
+  - id: ar-013
+    turns: ["Salary 17 lakh, plus an extra NPS contribution of 50,000 under 80CCD(1B). Which is better?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1700000, deductions.section_80ccd_1b: 50000}
+  - id: ar-014
+    turns: ["Salary 24 lakh and I pay home loan interest of 2.4 lakh on the flat I live in. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2400000, house_property.home_loan_interest_self_occupied: 240000}
+  - id: ar-015
+    turns: ["I'm 66 years old and my salary is 9 lakh. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 900000, age_category: senior_60_to_80}
+  - id: ar-016
+    turns: ["I'm 82. I get a pension of 7 lakh a year plus 1.5 lakh of FD interest. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 700000, age_category: super_senior_80_plus, other_income.fixed_deposit_interest: 150000}
+  - id: ar-017
+    turns: ["Salary 11 lakh, savings account interest 12,000 and FD interest 40,000. Compare the regimes."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1100000, other_income.savings_account_interest: 12000, other_income.fixed_deposit_interest: 40000}
+  - id: ar-018
+    turns: ["My salary is 13 lakh and I paid 60,000 interest on my education loan this year (80E). Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1300000, deductions.other_chapter_via: 60000}
+  - id: ar-019
+    turns: ["Basic 50k a month, HRA 25k a month, other allowances 20k a month. I pay 22k rent a month in Mumbai. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 600000
+        salary.hra_received: 300000
+        salary.other_allowances: 240000
+        salary.rent_paid_annual: 264000
+        salary.lives_in_metro: true
+  - id: ar-020
+    turns: ["Basic salary 8 lakh, HRA 3.2 lakh, special allowance 4 lakh. I pay 20,000 rent a month in Bengaluru. Old or new?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 800000
+        salary.hra_received: 320000
+        salary.other_allowances: 400000
+        salary.rent_paid_annual: 240000
+        salary.lives_in_metro: false
+  - id: ar-021
+    turns: ["Basic 70k/month, HRA 35k/month, no other allowances. Rent is 40k/month in Delhi. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 840000
+        salary.hra_received: 420000
+        salary.rent_paid_annual: 480000
+        salary.lives_in_metro: true
+  - id: ar-022
+    turns: ["Basic 9 lakh, HRA 4.5 lakh, and 6.5 lakh as special allowance. Rent 3.6 lakh a year in Chennai. Compare."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 900000
+        salary.hra_received: 450000
+        salary.other_allowances: 650000
+        salary.rent_paid_annual: 360000
+        salary.lives_in_metro: true
+  - id: ar-023
+    turns: ["Basic 6 lakh, HRA 2.4 lakh, other allowances 3.6 lakh; I pay 15k rent a month in Pune. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 600000
+        salary.hra_received: 240000
+        salary.other_allowances: 360000
+        salary.rent_paid_annual: 180000
+        salary.lives_in_metro: false
+  - id: ar-024
+    turns: ["Salary 25 lakh. 80C 1.5L, NPS 50k, health insurance 25k for us and 50k for my senior-citizen parents, home loan interest 2 lakh on my own home. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.gross: 2500000
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+        house_property.home_loan_interest_self_occupied: 200000
+  - id: ar-025
+    turns: ["I earn 40,000 a month from my job. Do I have to pay any tax?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax, check_filing_requirements]
+      profile: {salary.gross: 480000}
+  - id: ar-026
+    turns: ["My income is 8.4 lakh per annum from my job. Old or new?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 840000}
+  - id: ar-027
+    turns: ["Salary ₹ 32,00,000. Compare the regimes."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 3200000}
+  - id: ar-028
+    turns: ["My gross salary is 2.1 lakh per month. Which regime is better?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2520000}
+  - id: ar-029
+    turns: ["Salary 15 lakh plus a 2 lakh bonus this year. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1700000}
+  - id: ar-030
+    turns: ["Salary 10 lakh. I also earned 30,000 interest on my savings account. Compare."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1000000, other_income.savings_account_interest: 30000}
+  - id: ar-031
+    turns: ["Salary 14 lakh, 80C 1.5 lakh, and I pay an 18k health insurance premium for myself. TDS so far is 90k. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1400000, deductions.section_80c: 150000, deductions.section_80d_self_family: 18000}
+      ignore: [tds_deducted]
+  - id: ar-032
+    turns: ["Salary 26 lakh, home loan interest 3.1 lakh for the house I live in. Old or new?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2600000, house_property.home_loan_interest_self_occupied: 310000}
+  - id: ar-033
+    turns: ["I'm 61 with a salary of 14 lakh. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1400000, age_category: senior_60_to_80}
+  - id: ar-034
+    turns: ["Salary 9 lakh and 25,000 of other income (interest on a loan I gave a friend). Compare."]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 900000, other_income.other: 25000}
+  - id: ar-035
+    turns: ["Basic 1 lakh a month and HRA 50k a month, nothing else. I don't pay rent, I live in my own house. Which regime?"]
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.basic_salary: 1200000, salary.hra_received: 600000, salary.rent_paid_annual: 0}

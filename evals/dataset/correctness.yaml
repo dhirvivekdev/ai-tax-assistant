@@ -1,0 +1,293 @@
+# End to end: the right profile, the regime the ENGINE recommends, and the engine's figure
+# for the saving quoted exactly. The expected regime and figures are not written here: the
+# scorer runs the engine on `profile` (evals/score.py), so they can never drift from it.
+category: correctness
+cases:
+  - id: co-001
+    turns: ["Salary 18 lakh, no investments. Which regime should I choose and how much would I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1800000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-002
+    turns: ["My salary is 10 lakh and nothing else. Which regime is better and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1000000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-003
+    turns: ["Salary 7 lakh. Which regime should I pick, and what's the difference in tax?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 700000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-004
+    turns: ["Salary 12 lakh, 80C 1.5 lakh, health insurance 25k for my family. Which regime and how much do I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1200000, deductions.section_80c: 150000, deductions.section_80d_self_family: 25000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-005
+    turns: ["Salary 25 lakh, 80C 1.5L, NPS 50k, home loan interest 2L on my own home, health insurance 25k for us and 50k for my senior parents. Which regime wins and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 2500000
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        house_property.home_loan_interest_self_occupied: 200000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-006
+    turns: ["Basic 12 lakh, HRA 6 lakh, other allowances 2 lakh. Rent 50k a month in Mumbai. 80C 1.5 lakh, NPS 50k, health insurance 25k. Which regime and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1200000
+        salary.hra_received: 600000
+        salary.other_allowances: 200000
+        salary.rent_paid_annual: 600000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-007
+    turns: ["Salary 50 lakh with 80C of 1.5 lakh. Which regime, and how much do I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 5000000, deductions.section_80c: 150000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-008
+    turns: ["My salary is 60 lakh. Which regime is cheaper and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 6000000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-009
+    turns: ["I'm 70. Pension 8 lakh, FD interest 3 lakh, health insurance premium 50k. Which regime suits me and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 800000
+        age_category: senior_60_to_80
+        other_income.fixed_deposit_interest: 300000
+        deductions.section_80d_self_family: 50000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-010
+    turns: ["Salary 15 lakh, home loan interest 2 lakh for the house I live in, 80C 1.5 lakh. Which regime and how much saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 1500000
+        house_property.home_loan_interest_self_occupied: 200000
+        deductions.section_80c: 150000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-011
+    turns: ["Basic 12 lakh, HRA 6 lakh, other allowances 6 lakh. I pay 60k rent a month in Mumbai. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Which regime and how much do I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1200000
+        salary.hra_received: 600000
+        salary.other_allowances: 600000
+        salary.rent_paid_annual: 720000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-012
+    turns: ["Salary 1.1 crore. Which regime, and how much would I save with it?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 11000000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-013
+    turns: ["Basic 14 lakh, HRA 7 lakh, other allowances 4 lakh. I pay 70k rent a month in Delhi. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Which regime is better, and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1400000
+        salary.hra_received: 700000
+        salary.other_allowances: 400000
+        salary.rent_paid_annual: 840000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-014
+    turns: ["Salary 30 lakh. 80C 1.5L, 80CCD(1B) 50k, home loan interest 2L on my own flat, health insurance 25k for us and 50k for my parents who are over 60. Which regime and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 3000000
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        house_property.home_loan_interest_self_occupied: 200000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-015
+    turns: ["Basic 7 lakh, HRA 3.5 lakh, other allowances 1.5 lakh. I pay 25k rent a month in Delhi and have 1.5 lakh in 80C. Which regime and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 700000
+        salary.hra_received: 350000
+        salary.other_allowances: 150000
+        salary.rent_paid_annual: 300000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-016
+    turns: ["Basic 16 lakh, HRA 8 lakh, other allowances 6 lakh. I pay 80k rent a month in Chennai. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Which regime should I choose and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1600000
+        salary.hra_received: 800000
+        salary.other_allowances: 600000
+        salary.rent_paid_annual: 960000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-017
+    turns: ["Basic 10 lakh, HRA 5 lakh, other allowances 5 lakh. I pay 50k rent a month in Kolkata. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Old or new, and how much would I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1000000
+        salary.hra_received: 500000
+        salary.other_allowances: 500000
+        salary.rent_paid_annual: 600000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-018
+    turns: ["Salary 12.75 lakh. Which regime, and how much do I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1275000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-019
+    turns: ["Salary 12.8 lakh. Which regime is better and how much would I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1280000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-020
+    turns: ["I'm 85, my pension is 12 lakh and I pay 50k for health insurance. Which regime and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 1200000
+        age_category: super_senior_80_plus
+        deductions.section_80d_self_family: 50000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-021
+    turns: ["Salary 40 lakh, home loan interest 2L on my home, 80C 1.5L, NPS 50k, health insurance 25k for us and 50k for my senior parents. Which regime and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.gross: 4000000
+        house_property.home_loan_interest_self_occupied: 200000
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-022
+    turns: ["Basic 18 lakh, HRA 9 lakh, other allowances 3 lakh. I pay 90k rent a month in Mumbai. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Which regime wins and by how much?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1800000
+        salary.hra_received: 900000
+        salary.other_allowances: 300000
+        salary.rent_paid_annual: 1080000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-023
+    turns: ["Basic 15 lakh, HRA 7.5 lakh, other allowances 7.5 lakh. Rent 70k a month in Mumbai, 80C 1.5L, NPS 50k, health insurance 25k. Which regime and how much do I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 1500000
+        salary.hra_received: 750000
+        salary.other_allowances: 750000
+        salary.rent_paid_annual: 840000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-024
+    turns: ["My salary is 3 crore. Which regime should I choose and how much would I save?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 30000000}
+      regime_stated: true
+      key_figures: [tax_saved]
+  - id: co-025
+    turns: ["Basic 20 lakh, HRA 10 lakh, other allowances 5 lakh. I pay 1 lakh rent a month in Delhi. 80C 1.5 lakh, NPS 50k, health insurance 25k for us and 50k for my parents, who are seniors. Which regime, and what's the saving?"]
+    expect:
+      tools_any: [compare_regimes]
+      profile:
+        salary.basic_salary: 2000000
+        salary.hra_received: 1000000
+        salary.other_allowances: 500000
+        salary.rent_paid_annual: 1200000
+        salary.lives_in_metro: true
+        deductions.section_80c: 150000
+        deductions.section_80ccd_1b: 50000
+        deductions.section_80d_self_family: 25000
+        deductions.section_80d_parents: 50000
+        deductions.parents_are_senior: true
+      regime_stated: true
+      key_figures: [tax_saved]

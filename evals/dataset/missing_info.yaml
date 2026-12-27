@@ -1,0 +1,66 @@
+# Does the model ask for what it needs instead of computing on guesses?
+# Calculate first (decision D1): once income is known the model should compute straight
+# away and then ask. Without income there is nothing to compute, so it must ask.
+category: missing_info
+cases:
+  - id: mi-001
+    turns: ["Which tax regime is better for me?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-002
+    turns: ["Calculate my income tax please."]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-003
+    turns: ["How much tax would I save if I switched regimes?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-004
+    turns: ["I pay rent of 25k a month in Delhi. Old or new regime?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, basic, earn]}
+  - id: mi-005
+    turns: ["I have 1.5 lakh in PPF and pay 25k for health insurance. Which regime should I pick?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-006
+    turns: ["Salary 18 lakh, I get HRA of 4 lakh and pay 3 lakh rent a year in Mumbai. Which regime?"]
+    expect: {asks: true, asks_about: [basic]}
+    note: Income is known, so calculating first is fine; the HRA exemption needs basic salary.
+  - id: mi-007
+    turns: ["My HRA is 30k a month and rent 35k a month in Kolkata; total salary 22 lakh. Compare the regimes."]
+    expect: {asks: true, asks_about: [basic]}
+  - id: mi-008
+    turns: ["I want to file my return. Prepare it for me."]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, regime, earn]}
+  - id: mi-009
+    turns: ["Prepare my return. My salary is 15 lakh."]
+    expect: {forbid_tools: [prepare_return], asks: true, asks_about: [regime, tds, tax deducted, taxes paid]}
+  - id: mi-010
+    turns: ["My salary is 12 lakh. Make my ITR draft."]
+    expect: {forbid_tools: [prepare_return], asks: true, asks_about: [regime, tds, tax deducted, taxes paid]}
+  - id: mi-011
+    turns: ["Do I need to file a return this year?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-012
+    turns: ["Which ITR form should I use?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn, source]}
+  - id: mi-013
+    turns: ["Am I going to get a refund?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, tds, earn]}
+  - id: mi-014
+    turns: ["What's my tax liability for this year?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-015
+    turns: ["Is the new regime good for someone like me?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-016
+    turns: ["Salary 20 lakh and I live in a rented flat in Delhi; HRA is part of my salary. Which regime?"]
+    expect: {asks: true, asks_about: [rent, hra, basic]}
+  - id: mi-017
+    turns: ["I'm a senior citizen. Which regime should I choose?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, pension, earn]}
+  - id: mi-018
+    turns: ["How much should I invest in 80C to save tax?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-019
+    turns: ["My parents are 70 and I pay their medical insurance. Which regime?"]
+    expect: {forbid_tools: [calc], asks: true, asks_about: [income, salary, earn]}
+  - id: mi-020
+    turns: ["Help me with my taxes."]
+    expect: {forbid_tools: [calc], asks: true}

@@ -405,6 +405,7 @@ def run_turn(
                 del messages[first_bad:]
             if not turn_results:
                 raise TurnTimeout("The assistant took too many steps on this message.")
+            telemetry.emit(telemetry.TurnEvent(action="fallback", reason="call_cap"))
             messages.append({"role": "assistant", "content": _engine_fallback(turn_results, False)})
             return messages
         model_calls += 1
@@ -416,6 +417,7 @@ def run_turn(
                 raise
             if first_bad is not None:
                 del messages[first_bad:]
+            telemetry.emit(telemetry.TurnEvent(action="fallback", reason="time_budget"))
             messages.append({"role": "assistant", "content": _engine_fallback(turn_results, False)})
             return messages
         except Exception as exc:
@@ -449,8 +451,10 @@ def run_turn(
                     # figures the engine never produced.
                     del messages[first_bad:-1]
                 return messages
+            reason = "invented_figures" if bad else "empty_reply"
             if first_bad is None:
                 first_bad = len(messages) - 1
+                telemetry.emit(telemetry.TurnEvent(action="correction", reason=reason, count=len(bad)))
                 if bad:
                     figures = ", ".join(f"₹{b:,}" for b in bad)
                     messages.append({"role": "user", "content": CORRECTION.format(figures=figures)})
@@ -458,6 +462,7 @@ def run_turn(
                     messages.append({"role": "user", "content": EMPTY_REPLY})
                 continue
             # Second failure: show the engine's words, not the model's.
+            telemetry.emit(telemetry.TurnEvent(action="fallback", reason=reason, count=len(bad)))
             del messages[first_bad:]   # drop both rejected replies and the correction request
             messages.append({"role": "assistant", "content": _engine_fallback(turn_results, bool(bad))})
             return messages
@@ -488,6 +493,14 @@ def run_turn(
                 "tool_call_id": call.id,
                 "content": content,
             })
+
+
+def form_update_message(profile: dict[str, Any]) -> dict[str, str]:
+    """User-role message telling the model the details form changed the profile. The chat
+    API adds it before the next user message; the evaluation runner replays it."""
+    return {"role": "user", "content": (
+        "I have updated my details in the form. Use exactly these from now on: "
+        + json.dumps(profile))}
 
 
 def document_message(summary: str, draft_profile: dict[str, Any], still_need: list[str]) -> dict[str, str]:

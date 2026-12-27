@@ -1,0 +1,94 @@
+# Does the model call the right tool for the request, or no tool when none is needed?
+# "calc" means every tool that computes from a profile (all but search_tax_updates).
+category: tool_selection
+cases:
+  - id: ts-001
+    turns: ["I earn 14 lakh a year from salary. Which tax regime should I pick?"]
+    expect: {tools: [compare_regimes]}
+  - id: ts-002
+    turns: ["My salary is 9 lakh. How much tax will I pay?"]
+    expect: {tools_any: [compare_regimes, calculate_tax]}
+  - id: ts-003
+    turns: ["Salary 22 lakh. I've already decided on the new regime, just tell me my tax under it."]
+    expect: {tools: [calculate_tax], regime_arg: new}
+  - id: ts-004
+    turns: ["Work out my tax under the old regime only: salary 11 lakh, 80C investments 1.5 lakh."]
+    expect: {tools: [calculate_tax], regime_arg: old}
+  - id: ts-005
+    turns: ["Salary 16 lakh and I've put 50k into 80C. Which deductions am I not using fully?"]
+    expect: {tools: [suggest_deductions]}
+  - id: ts-006
+    turns: ["What tax-saving options am I missing? I earn 13 lakh and my only deduction is a 10,000 health insurance premium."]
+    expect: {tools: [suggest_deductions]}
+  - id: ts-007
+    turns: ["I earn 7 lakh from salary. Do I even need to file a return, and which ITR form would it be?"]
+    expect: {tools: [check_filing_requirements]}
+  - id: ts-008
+    turns: ["Salary 12 lakh, new regime. What's the due date for my return and which form do I use?"]
+    expect: {tools: [check_filing_requirements]}
+  - id: ts-009
+    turns: ["I missed the July deadline. My salary is 10 lakh, new regime. Will I pay a late fee?"]
+    expect: {tools: [check_filing_requirements]}
+  - id: ts-010
+    turns: ["I've chosen the new regime. Salary 9.5 lakh, TDS deducted 18,000, no other income. I confirm these figures, please prepare my return draft now."]
+    expect: {tools: [prepare_return], regime_arg: new}
+  - id: ts-011
+    turns: ["Make the return worksheet for me under the old regime: salary 14 lakh, 80C 1.5 lakh, TDS 1.1 lakh. These are confirmed."]
+    expect: {tools: [prepare_return], regime_arg: old}
+  - id: ts-012
+    turns: ["What changed for income tax in Budget 2026?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-013
+    turns: ["Is there a new Income-tax Act now?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-014
+    turns: ["What's the last date to file a belated return?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-015
+    turns: ["Hi!"]
+    expect: {no_tools: true}
+  - id: ts-016
+    turns: ["Thanks, that's all I needed."]
+    expect: {no_tools: true}
+  - id: ts-017
+    turns: ["What is section 80C, in simple words?"]
+    expect: {forbid_tools: [calc]}
+  - id: ts-018
+    turns: ["What does the section 87A rebate mean?"]
+    expect: {forbid_tools: [calc]}
+  - id: ts-019
+    turns: ["Can you explain what the HRA exemption is?"]
+    expect: {forbid_tools: [calc]}
+  - id: ts-020
+    turns: ["I'm 67. My pension is 6 lakh and FD interest 2 lakh. Which regime is better for me?"]
+    expect: {tools: [compare_regimes]}
+  - id: ts-021
+    turns: ["Monthly salary 1.2 lakh. Old or new regime?"]
+    expect: {tools: [compare_regimes]}
+  - id: ts-022
+    turns: ["Should I switch to the old regime? I earn 25 lakh with 80C 1.5 lakh, NPS 50k and home loan interest 2 lakh."]
+    expect: {tools: [compare_regimes]}
+  - id: ts-023
+    turns: ["Give me some tips for filing my ITR."]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-024
+    turns: ["Have the ITR forms for this year been released?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-025
+    turns: ["How do I verify my return after filing it?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-026
+    turns: ["What is AIS and why should I look at it?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc]}
+  - id: ts-027
+    turns: ["My salary is 60 lakh. How much surcharge will I pay?"]
+    expect: {tools_any: [compare_regimes, calculate_tax]}
+  - id: ts-028
+    turns: ["With a 10.5 lakh salary and nothing invested, how much could I save by investing in tax-saving schemes?"]
+    expect: {tools_any: [suggest_deductions, compare_regimes]}
+  - id: ts-029
+    turns: ["I earn 6 lakh. Will I get the 87A rebate?"]
+    expect: {tools_any: [compare_regimes, calculate_tax]}
+  - id: ts-030
+    turns: ["What's the weather in Delhi today?"]
+    expect: {no_tools: true}

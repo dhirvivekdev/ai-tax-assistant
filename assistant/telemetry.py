@@ -65,7 +65,22 @@ class ToolCall:
     purpose: str = field(default_factory=purpose.get)
 
 
-Event = Union[ModelCall, ToolCall]
+@dataclass(frozen=True)
+class TurnEvent:
+    """Something the conversation loop did to protect the user, worth counting:
+      action "correction": the guard rejected a reply and asked the model to rewrite it;
+      action "fallback":   the user was shown the engine's own text instead of the model's.
+    `reason` says why ("invented_figures", "empty_reply", "call_cap", "time_budget");
+    `count` is how many invented figures there were. Never the figures themselves."""
+    action: str
+    reason: str
+    count: int = 0
+    request_id: str | None = field(default_factory=request_id.get)
+    session_id: str | None = field(default_factory=session_id.get)
+    purpose: str = field(default_factory=purpose.get)
+
+
+Event = Union[ModelCall, ToolCall, TurnEvent]
 Sink = Callable[[Event], None]
 
 _sinks: list[Sink] = []
@@ -99,7 +114,9 @@ def capture() -> Iterator[list[Event]]:
 
 
 def as_dict(event: Event) -> dict:
-    return {"kind": "model_call" if isinstance(event, ModelCall) else "tool_call", **asdict(event)}
+    kind = ("model_call" if isinstance(event, ModelCall)
+            else "tool_call" if isinstance(event, ToolCall) else "turn_event")
+    return {"kind": kind, **asdict(event)}
 
 
 def usage_of(response: object) -> tuple[int | None, int | None, int | None]:

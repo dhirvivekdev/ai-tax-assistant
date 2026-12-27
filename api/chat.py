@@ -28,6 +28,7 @@ from assistant.conversation import (
     _config,
     is_daily_limit,
     document_message,
+    form_update_message,
     message_text,
     new_conversation,
     run_turn,
@@ -150,9 +151,7 @@ def _locked_turn(session_id: str, user_message: dict[str, str], store: state.Sta
     # If the model has not seen the current version, tell it before the user's message.
     saved = session["profile"]
     if saved and _normal(saved) != seen:
-        messages.append({"role": "user", "content": (
-            "I have updated my details in the form. Use exactly these from now on: "
-            + json.dumps(_normal(saved)))})
+        messages.append(form_update_message(_normal(saved)))
     messages.append(user_message)
     try:
         run_turn(messages, client=llm_client(), on_tool=persist)

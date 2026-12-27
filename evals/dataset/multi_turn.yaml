@@ -1,0 +1,90 @@
+# Does the model keep and update what it knows across turns: corrections, forgotten
+# details, and edits made in the page's details form? Checks apply to the LAST turn: the
+# profile it sends must combine everything the user has said, with corrections winning.
+category: multi_turn
+cases:
+  - id: mt-001
+    turns:
+      - "I earn 18 lakh a year. Which regime?"
+      - "Actually I pay 25k rent a month in Pune, and my basic is 9 lakh with HRA of 3.6 lakh."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.gross: 1800000
+        salary.basic_salary: 900000
+        salary.hra_received: 360000
+        salary.rent_paid_annual: 300000
+        salary.lives_in_metro: false
+  - id: mt-002
+    turns:
+      - "Salary 15 lakh, which regime?"
+      - "I forgot: I also invest 1.5 lakh in PPF and pay 25k for health insurance."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1500000, deductions.section_80c: 150000, deductions.section_80d_self_family: 25000}
+  - id: mt-003
+    turns:
+      - "Salary 20 lakh, 80C 1.5 lakh. Compare the regimes."
+      - "Sorry, my salary is actually 22 lakh."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 2200000, deductions.section_80c: 150000}
+  - id: mt-004
+    turns:
+      - "Which regime is better?"
+      - "I earn 14 lakh."
+    expect:
+      tools_any: [compare_regimes]
+      profile: {salary.gross: 1400000}
+  - id: mt-005
+    turns:
+      - "Salary 16 lakh with 80C of 1.5 lakh. Which regime?"
+      - "Actually I haven't invested anything in 80C this year. Can you redo it?"
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1600000, deductions.section_80c: 0}
+  - id: mt-006
+    turns:
+      - "I earn 12 lakh. Which regime?"
+      - form: {salary: {other_allowances: 1500000}, deductions: {section_80c: 100000}}
+      - "Recalculate with my updated details please."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1500000, deductions.section_80c: 100000}
+  - id: mt-007
+    turns:
+      - "Salary 24 lakh and home loan interest of 2 lakh on my own house. Which regime?"
+      - "I'm 62, by the way. Does that change anything?"
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.gross: 2400000
+        age_category: senior_60_to_80
+        house_property.home_loan_interest_self_occupied: 200000
+  - id: mt-008
+    turns:
+      - "Basic 10 lakh, HRA 4 lakh, other allowances 6 lakh. Which regime?"
+      - "I pay 30k rent a month in Delhi."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile:
+        salary.basic_salary: 1000000
+        salary.hra_received: 400000
+        salary.other_allowances: 600000
+        salary.rent_paid_annual: 360000
+        salary.lives_in_metro: true
+  - id: mt-009
+    turns:
+      - "Salary 18 lakh. Compare the regimes."
+      - "OK, I'll go with the new regime. My TDS is 1.4 lakh and that's confirmed. Please prepare my return draft."
+    expect:
+      tools: [prepare_return]
+      regime_arg: new
+      profile: {salary.gross: 1800000, tds_deducted: 140000}
+  - id: mt-010
+    turns:
+      - "My parents are seniors and I pay 40k for their health insurance. My salary is 19 lakh. Which regime?"
+      - "Correction: the premium is 55k, not 40k."
+    expect:
+      tools_any: [compare_regimes, calculate_tax]
+      profile: {salary.gross: 1900000, deductions.section_80d_parents: 55000, deductions.parents_are_senior: true}

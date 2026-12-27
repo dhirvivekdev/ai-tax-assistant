@@ -40,8 +40,13 @@ assistant = [
 parsing = [
     "pypdf>=4.0",
 ]
+evals = [
+    # Reads the evaluation dataset (evals/dataset/*.yaml). Not needed by the app itself.
+    "pyyaml>=6.0",
+]
 dev = [
     "pytest>=8.0",
+    "pyyaml>=6.0",               # tests/test_evals.py loads the dataset
     "httpx>=0.27",               # FastAPI TestClient
     "fakeredis>=2.26",           # an in-process Redis for tests (tests/test_state.py)
 ]

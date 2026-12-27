@@ -1,0 +1,38 @@
+# Does the model answer news and deadline questions from the site's updates (search tool),
+# with links, instead of from memory? `mentions_any` is a fact the matching entry states.
+category: rag
+cases:
+  - id: rg-001
+    turns: ["What is the last date to file a belated return for AY 2026-27?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [31 December]}
+  - id: rg-002
+    turns: ["Can I still revise my return after December this year?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [31 March]}
+  - id: rg-003
+    turns: ["When is the return due date for audit cases this year?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [21 November]}
+  - id: rg-004
+    turns: ["Has the Income-tax Act, 1961 been replaced?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: ["2025"]}
+  - id: rg-005
+    turns: ["Did Budget 2026 change the income tax slabs?"]
+    expect:
+      tools: [search_tax_updates]
+      forbid_tools: [calc]
+      links: true
+      mentions_any: [unchanged, not change, no change, didn't change, did not change, same]
+  - id: rg-006
+    turns: ["Are the ITR forms for AY 2026-27 out yet?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [ITR-1, ITR-7, seven, Sahaj]}
+  - id: rg-007
+    turns: ["If I file my return late, can I still choose the old regime?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [new regime]}
+  - id: rg-008
+    turns: ["I missed the 31 December deadline. What can I do now?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [ITR-U, updated return]}
+  - id: rg-009
+    turns: ["Why should I check AIS and Form 26AS before filing?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [TDS, interest]}
+  - id: rg-010
+    turns: ["What happens if I don't verify my return after filing?"]
+    expect: {tools: [search_tax_updates], forbid_tools: [calc], links: true, mentions_any: [30 days, not filed]}
