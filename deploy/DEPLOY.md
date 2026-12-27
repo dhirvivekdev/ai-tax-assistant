@@ -249,6 +249,9 @@ site's address by even one character (http vs https, a trailing slash, www).
 | `docker compose restart app` | Restart the app copies |
 | `docker compose exec db psql -U tax -d tax` | Look inside the database |
 | `deploy/backup.sh` | Back up the database now (see RUNBOOK.md) |
+| `curl -s https://<domain>/ready` | Can the app reach its database and Redis? (`docker compose ps` shows the same per copy: *healthy* means `/ready` passes) |
+| `docker compose exec app python -m api.observability 24` | Model calls, retries, p50/p95 latency, tokens, cost estimate (last 24 h) |
+| `docker compose logs app \| grep <request id>` | Everything one request did (the id is in its `X-Request-ID` header) |
 | `deploy/restore.sh check <dump>` | Prove a backup restores, without touching live data |
 | `docker system df` | Disk used by images, containers and volumes |
 | `sudo ufw status` | Firewall rules |

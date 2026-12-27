@@ -274,6 +274,38 @@ HTTPS: step by step in [deploy/DEPLOY.md](deploy/DEPLOY.md).
   database without touching live data; `production` replaces the live database after
   backing it up. Known gap: the dumps stay on the server's own disk.
 
+## Reliability and observability
+
+How the running system is kept predictable and visible
+([api/observability.py](api/observability.py), [assistant/telemetry.py](assistant/telemetry.py)):
+
+- **Bounded chat turns.** At most 8 model calls and 120 s per message, with each call
+  timing out at 45 s. The chat lock (300 s) and the containers' shutdown grace period
+  (180 s) are set above the longest possible turn, and a test checks that arithmetic.
+  When a limit is hit after the engine has produced figures, the user gets the engine's
+  own rendering of them instead of an error.
+- **Safe retries.** Provider overloads, 5xx errors, network failures and per-minute rate
+  limits are retried, up to 4 attempts. The wait honours the provider's `Retry-After`,
+  otherwise exponential backoff with jitter, and is skipped if it would overrun the
+  turn's budget. Bad requests and bad keys are not retried; a daily limit switches to the
+  fallback model. The SDK's own retries are off, so there is one retry layer, not two.
+- **Liveness vs readiness.** `/health` means the process answers. `/ready` also checks the
+  database and Redis; Docker's health check uses it, so a release that can't reach its
+  database never counts as healthy and is rolled back.
+- **Graceful shutdown.** On a deploy, uvicorn stops taking requests and lets running chat
+  turns finish (up to 170 s) before the container stops.
+- **Request ids and JSON logs.** Every response carries `X-Request-ID`, and every log line
+  is one JSON object with that id. Logs use an allow-list of fields, never contain
+  figures, messages, emails or session ids (the access log shows the route template), and
+  record exceptions as type and stack frames without their message.
+- **Telemetry.** Every model call (model, latency, tokens, retries, outcome) and every
+  tool run (tool, latency, ok) is stored in `llm_calls` and `tool_calls`. No content is
+  stored, rows are deleted after 30 days, and they are erased with their session.
+  `python -m api.observability [hours]` prints p50 and p95 latency, token totals and
+  cost estimates (prices from `LLM_PRICES`; none are guessed).
+- **Uploads.** PDFs are parsed in a worker thread, so one upload no longer freezes the
+  app. Files over 20 pages or password-protected files are refused before parsing.
+
 ## Accounts and privacy
 
 Sign-in is optional: the assistant works without it. With `GOOGLE_CLIENT_ID` and
@@ -391,6 +423,7 @@ ai-tax-assistant/
 │   ├── security.py            # optional site password, AI message limits
 │   ├── accounts.py            # Google sign-in, private sessions, download/delete my data
 │   ├── retention.py           # deletes data past its retention period
+│   ├── observability.py       # request ids, JSON logs (allow-list), telemetry sinks, summary
 │   ├── static/index.html      # the chat page: plain HTML + JS, no build step
 │   ├── static/privacy.html    # the privacy notice (served at /privacy)
 │   ├── tax_updates.py         # renders /updates from assistant/knowledge.py
@@ -408,6 +441,7 @@ ai-tax-assistant/
 │   ├── conversation.py        # LLM dialogue + tool calling
 │   ├── tools.py               # tool schemas wrapping the engine
 │   ├── guard.py               # rejects figures the engine did not produce
+│   ├── telemetry.py           # model/tool call events (no content), cost estimates
 │   ├── knowledge.py           # tax news and tips, each with an official link (the RAG source)
 │   ├── retrieval.py           # BM25 search over knowledge.py (the search_tax_updates tool)
 │   └── render.py              # engine-only text, used as the fallback
@@ -440,7 +474,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 324 passing** (more when the storage and account tests also run against
+**Test suite: 381 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 
