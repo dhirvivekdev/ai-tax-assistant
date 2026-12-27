@@ -306,6 +306,21 @@ How the running system is kept predictable and visible
 - **Uploads.** PDFs are parsed in a worker thread, so one upload no longer freezes the
   app. Files over 20 pages or password-protected files are refused before parsing.
 
+## Evaluations
+
+The engine has unit tests; the model has an evaluation suite ([evals/README.md](evals/README.md)).
+150 hand-written cases in seven categories (tool choice, arguments, asking for missing
+details, declining what isn't supported, end-to-end correctness, news with links, and
+multi-turn corrections). Each runs through the real conversation loop, and the transcripts
+are scored by deterministic code, not by another model. Expected tax figures are never written
+in the dataset: the scorer computes them with the engine from the case's expected profile.
+30 cases are held out from prompt tuning. Reports, with every failed case printed, are kept
+in [evals/reports/](evals/reports/).
+
+```bash
+python -m evals.run --category arguments && python -m evals.report evals/runs/<run>
+```
+
 ## Accounts and privacy
 
 Sign-in is optional: the assistant works without it. With `GOOGLE_CLIENT_ID` and
@@ -447,6 +462,7 @@ ai-tax-assistant/
 │   └── render.py              # engine-only text, used as the fallback
 ├── parsing/
 │   └── form16.py              # PDF → prefilled inputs
+├── evals/                     # model evaluation: dataset/, run.py, score.py, report.py, reports/
 └── tests/
     ├── test_calculator.py     # worked examples, both regimes
     ├── test_regime_compare.py
@@ -459,6 +475,7 @@ ai-tax-assistant/
     ├── test_accounts.py       # sign-in, private sessions, data rights, retention
     ├── test_tax_updates.py    # every update has an official https link and a checked date
     ├── test_retrieval.py      # questions find the right entries; the guard still holds
+    ├── test_evals.py          # dataset checks, scorers, runner resume, report
     ├── test_db.py             # migrations, sessions, audit trail (SQLite + Postgres)
     └── test_state.py          # chat state, locks, shared limits (memory + Redis)
 ```
@@ -474,7 +491,7 @@ ai-tax-assistant/
 | 4 | Form 16 / salary-slip PDF parsing | ✅ wired into the API and chat; heuristic, always confirmed by the user |
 | 5 | Polish + README | ✅ this file |
 
-**Test suite: 381 passing** (more when the storage and account tests also run against
+**Test suite: 430 passing** (more when the storage and account tests also run against
 real PostgreSQL and Redis, as CI does; see the top of [tests/test_db.py](tests/test_db.py) and
 [tests/test_state.py](tests/test_state.py)). Run `pytest -q`.
 
