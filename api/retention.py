@@ -13,6 +13,7 @@ What goes, and when (both numbers are settings, shown on the /privacy page):
   ACCOUNT_RETENTION_DAYS   (default 365) accounts not used for this many days, with
                                          everything they own
   expired sign-ins                       as soon as they expire
+  TELEMETRY_RETENTION_DAYS (default 30)  timings and token counts of model and tool calls
 
 Signed-in users' sessions otherwise stay until they delete their account.
 
@@ -31,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import db
 
-log = logging.getLogger("uvicorn.error")
+log = logging.getLogger("app.retention")
 
 
 def _days(name: str, default: int) -> int:
@@ -49,6 +50,12 @@ def account_days() -> int:
     return _days("ACCOUNT_RETENTION_DAYS", 365)
 
 
+def telemetry_days() -> int:
+    """Operational records (timings and token counts, no content): long enough to see
+    trends and investigate an incident, short enough not to become a history of use."""
+    return _days("TELEMETRY_RETENTION_DAYS", 30)
+
+
 def every_hours() -> float:
     try:
         return float(os.environ.get("RETENTION_EVERY_HOURS", 6))
@@ -57,9 +64,9 @@ def every_hours() -> float:
 
 
 def run_once() -> dict[str, int]:
-    removed = db.purge_expired(anonymous_days(), account_days())
+    removed = db.purge_expired(anonymous_days(), account_days(), telemetry_days())
     if any(removed.values()):
-        log.info("retention: deleted %s", removed)
+        log.info("retention: deleted %s", removed)   # counts only
     return removed
 
 

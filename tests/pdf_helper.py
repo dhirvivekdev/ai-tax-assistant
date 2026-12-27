@@ -1,18 +1,23 @@
-"""Builds a minimal one-page text PDF so tests exercise the real pypdf extraction path."""
+"""Builds a minimal text PDF so tests exercise the real pypdf extraction path."""
 
 
-def make_pdf(lines: list[str]) -> bytes:
+def make_pdf(lines: list[str], pages: int = 1) -> bytes:
+    """A PDF with `lines` of text, repeated on each of `pages` pages."""
     def esc(t: str) -> str:
         return t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
     stream = "BT /F1 11 Tf 40 780 Td 16 TL\n" + "\n".join(f"({esc(t)}) Tj T*" for t in lines) + "\nET"
+    # Objects: 1 catalog, 2 page tree, 3 font, 4 content stream, then one per page.
+    page_ids = [5 + i for i in range(pages)]
     objs = [
         "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
-        "/Resources << /Font << /F1 5 0 R >> >> >>",
-        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in page_ids)}] /Count {pages} >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+    ] + [
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        "/Resources << /Font << /F1 3 0 R >> >> >>"
+        for _ in page_ids
     ]
     out = b"%PDF-1.4\n"
     offsets = []

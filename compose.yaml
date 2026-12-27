@@ -58,6 +58,10 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped       # if a copy crashes, Docker starts it again
+    # On `docker compose stop` or a deploy, Docker sends SIGTERM, waits this long, then
+    # kills. Docker's default is 10 s, which would cut off a chat reply mid-turn; a turn
+    # can take up to 165 s, and uvicorn waits up to 170 s for running requests (Dockerfile).
+    stop_grace_period: 180s
 
   redis:
     image: redis:8-alpine

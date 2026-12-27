@@ -36,8 +36,12 @@ from collections import deque
 from contextlib import contextmanager
 from typing import Any, Iterator, Protocol
 
-# A turn can wait on the model for minutes (timeouts plus retries), so a lock lives
-# this long before Redis drops it on its own, in case the copy holding it crashed.
+# How long a lock lives before Redis drops it on its own, in case the copy holding it
+# crashed. It MUST outlast the longest possible turn, or a slow turn's lock would expire
+# while it still runs, a second message could start a second turn on the same chat, and
+# the history would interleave. The longest turn is bounded in assistant/conversation.py:
+# TURN_BUDGET_SECONDS + LLM_CALL_TIMEOUT_SECONDS (120 + 45 = 165 s by default), and
+# tests/test_reliability.py fails if a change to those numbers breaks this margin.
 LOCK_TTL_SECONDS = 300
 # How long a second message to the same chat waits for the first to finish.
 LOCK_WAIT_SECONDS = 120
@@ -74,6 +78,9 @@ class State(Protocol):
 
     def take(self, key: str) -> str | None:
         """Read a value and delete it in one step, so it can be used only once."""
+
+    def ping(self) -> None:
+        """Raise if the store cannot answer. Used by /ready."""
 
 
 def _ttl() -> int:
@@ -117,6 +124,9 @@ class MemoryState:
         with self._guard:
             value, expires = self._values.pop(key, (None, 0.0))
         return value if expires > time.time() else None
+
+    def ping(self) -> None:
+        return None                # this process's own memory is always there
 
     @contextmanager
     def lock(self, session_id: str) -> Iterator[None]:
@@ -178,6 +188,9 @@ class RedisState:
         # GETDEL reads and deletes as one command: two requests racing with the same
         # key cannot both get the value.
         return self.r.getdel(f"value:{key}")
+
+    def ping(self) -> None:
+        self.r.ping()
 
     @contextmanager
     def lock(self, session_id: str) -> Iterator[None]:
@@ -246,7 +259,12 @@ def _for_url(url: str | None) -> State:
         return MemoryState()
     import redis
 
-    return RedisState(redis.Redis.from_url(url, decode_responses=True))
+    # Timeouts: without them, a Redis that stops answering (but keeps the connection
+    # open) makes every request that touches it wait forever. With them, it fails in
+    # seconds with an error, and /ready reports the problem. health_check_interval
+    # re-checks a connection that sat idle, the same idea as the database's pre-ping.
+    return RedisState(redis.Redis.from_url(url, decode_responses=True, socket_timeout=5,
+                                           socket_connect_timeout=3, health_check_interval=30))
 
 
 def current() -> State:

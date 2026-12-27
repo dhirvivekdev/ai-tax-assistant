@@ -48,7 +48,8 @@
       <tr><td>Your chat messages and the replies</td><td>To keep the conversation going. They are sent to the AI provider to write each reply.</td><td>About a day after your last message.</td></tr>
       <tr><td>A Form 16 PDF you upload</td><td>To read the figures from it. Only the figures are kept; the file itself is deleted as soon as it is read.</td><td>The file: seconds.</td></tr>
       <tr><td>If you sign in: your email and Google's id for your account</td><td>To recognise you when you come back, show who is signed in, and give you your data rights. Your name, photo and contacts are <b>not</b> requested.</td><td>Until you delete your account, or it is unused for {{ACCOUNT_DAYS}} days.</td></tr>
-      <tr><td>Your IP address</td><td>To limit how many AI messages one visitor can send, so the free AI allowance is shared fairly. Also in the server's logs, used only to fix problems and stop abuse.</td><td>Limits: an hour. Logs: until overwritten, usually days.</td></tr>
+      <tr><td>Your IP address</td><td>To limit how many AI messages one visitor can send, so the free AI allowance is shared fairly. It is not written to the logs.</td><td>An hour.</td></tr>
+      <tr><td>Operational records: for each request and each AI or calculation step, when it happened, how long it took, how many AI tokens it used, and whether it failed</td><td>To keep the service working: find errors, see what is slow, and know what the AI costs. They never contain your messages, your figures or your email.</td><td>{{TELEMETRY_DAYS}} days (logs: until overwritten, usually days).</td></tr>
     </tbody>
   </table></div>
 

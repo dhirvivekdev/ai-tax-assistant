@@ -57,7 +57,7 @@ def test_migrations_create_the_tables(database):
     tables = set(inspect(db.get_engine()).get_table_names())
     assert {"chat_sessions", "calculations", "users", "login_sessions", "alembic_version"} <= tables
     with db.get_engine().connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
 
 
 def test_migrations_match_the_table_classes(database):

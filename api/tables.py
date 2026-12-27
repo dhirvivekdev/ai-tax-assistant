@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -123,3 +123,55 @@ class Calculation(Base):
     # An index is like a book's index: it lets the database find "all calculations of
     # this session" without reading every row.
     __table_args__ = (Index("ix_calculations_session_id", "session_id"),)
+
+
+# ------------------------------- telemetry ---------------------------------- #
+# Operational records: how the system behaved, never what anyone said. Numbers and names
+# only (see assistant/telemetry.py). Kept TELEMETRY_RETENTION_DAYS (30), and deleted with
+# their session when a user erases their data.
+#
+# session_id has no foreign key on purpose: these rows are written on every model call,
+# and must never fail (or slow a turn) because of the sessions table. Erasure deletes them
+# explicitly instead (db._delete_sessions).
+
+class LlmCall(Base):
+    """One attempt at one model request."""
+
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(16))            # chat or eval
+    model: Mapped[str] = mapped_column(String(80))
+    attempt: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(16))            # ok, retry or error
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (Index("ix_llm_calls_created_at", "created_at"),
+                      Index("ix_llm_calls_session_id", "session_id"))
+
+
+class ToolCallRecord(Base):
+    """One run of one engine tool requested by the model."""
+
+    __tablename__ = "tool_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    tool: Mapped[str] = mapped_column(String(40))
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+    __table_args__ = (Index("ix_tool_calls_created_at", "created_at"),
+                      Index("ix_tool_calls_session_id", "session_id"))

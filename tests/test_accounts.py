@@ -295,7 +295,7 @@ def test_old_anonymous_data_is_deleted_and_recent_data_kept(client):
     _age("chat_sessions", "updated_at", 31)
     _age("calculations", "created_at", 31)
     new = client.post("/sessions").json()["session_id"]
-    assert retention.run_once() == {"sessions": 1, "loose_calculations": 1, "accounts": 0}
+    assert retention.run_once() == {"sessions": 1, "loose_calculations": 1, "accounts": 0, "telemetry": 0}
     assert db.get_session(old) is None and db.get_session(new) is not None
 
 
@@ -311,7 +311,7 @@ def test_an_unused_account_is_deleted_with_its_data(client, monkeypatch):
     signed_in(client, monkeypatch)
     sid = client.post("/sessions").json()["session_id"]
     _age("users", "last_seen_at", 366)
-    assert retention.run_once() == {"sessions": 1, "loose_calculations": 0, "accounts": 1}
+    assert retention.run_once() == {"sessions": 1, "loose_calculations": 0, "accounts": 1, "telemetry": 0}
     assert db.get_session(sid) is None
     assert client.get("/auth/me").json()["user"] is None
 

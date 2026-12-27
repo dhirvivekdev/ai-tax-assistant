@@ -22,7 +22,7 @@ from typing import Any
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic_core import to_jsonable_python
 
 from engine import (
@@ -36,7 +36,7 @@ from engine import (
     suggest_deductions,
 )
 
-from . import db, retention
+from . import db, observability, retention, state
 from .accounts import current_user, owned_session
 from .accounts import router as accounts_router
 from .chat import router as chat_router
@@ -48,14 +48,19 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    observability.configure_logging(os.environ.get("LOG_LEVEL", "INFO"))
+    stop_telemetry = observability.install_sinks()
     db.init_db()          # ensure the sessions table exists before serving
     from assistant.conversation import load_env_file
     load_env_file()       # LLM_* settings for the chat endpoints
     # Delete data past its retention period every few hours (api/retention.py).
     cleaner = asyncio.create_task(retention.run_forever()) if retention.every_hours() > 0 else None
     yield
+    # Shutdown. uvicorn first stops accepting requests and lets the running ones finish
+    # (up to --timeout-graceful-shutdown, see the Dockerfile); only then does this run.
     if cleaner:
         cleaner.cancel()
+    stop_telemetry()
 
 
 app = FastAPI(
@@ -70,6 +75,9 @@ app = FastAPI(
 
 
 app.middleware("http")(require_password)   # no-op unless APP_PASSWORD is set
+# Added last, so it runs first (outermost): every request, even one refused by the
+# password check, gets a request id and an access-log line.
+app.middleware("http")(observability.request_context)
 app.include_router(chat_router)
 app.include_router(accounts_router)
 
@@ -94,6 +102,7 @@ def privacy() -> HTMLResponse:
     page = (STATIC_DIR / "privacy.html").read_text("utf-8")
     page = (page.replace("{{ANONYMOUS_DAYS}}", str(retention.anonymous_days()))
                 .replace("{{ACCOUNT_DAYS}}", str(retention.account_days()))
+                .replace("{{TELEMETRY_DAYS}}", str(retention.telemetry_days()))
                 .replace("{{CONTACT}}", _contact_html(contact)))
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
@@ -124,9 +133,34 @@ def _contact_html(contact: str) -> str:
 
 @app.get("/health")
 def health() -> dict:
-    # `instance` names the copy of the app that answered (in Docker, its container ID),
-    # so you can watch the load balancer spread requests across copies.
+    """LIVENESS: the process is up and answering. Deliberately checks nothing else, so a
+    database outage does not make every copy look dead at once.
+
+    `instance` names the copy of the app that answered (in Docker, its container ID),
+    so you can watch the load balancer spread requests across copies."""
     return {"status": "ok", "assessment_year": "2026-27", "instance": socket.gethostname()}
+
+
+@app.get("/ready")
+def ready() -> JSONResponse:
+    """READINESS: this copy can do real work, meaning it can reach the database and the
+    shared state store. Docker's health check uses this (see the Dockerfile), so a
+    release that cannot reach its database (a wrong password in .env, say) never counts
+    as healthy, and deploy.sh rolls it back.
+
+    The answer says which check failed but not why: error text can contain hostnames or
+    connection details. The reason goes to the log, under this request's id."""
+    checks: dict[str, str] = {}
+    for name, probe in (("database", db.ping), ("state", lambda: state.current().ping())):
+        try:
+            probe()
+            checks[name] = "ok"
+        except Exception as exc:  # noqa: BLE001 - any failure means "not ready"
+            checks[name] = "fail"
+            observability.log.warning("readiness check failed", exc_info=exc, extra={"checks": name})
+    ok = all(v == "ok" for v in checks.values())
+    return JSONResponse({"status": "ready" if ok else "not ready", "checks": checks},
+                        status_code=200 if ok else 503)
 
 
 # ------------------------------- audit trail -------------------------------- #

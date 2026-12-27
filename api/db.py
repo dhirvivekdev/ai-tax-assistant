@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from contextlib import contextmanager
 from datetime import datetime
+from decimal import Decimal
 from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
@@ -32,11 +34,11 @@ from typing import Any, Iterator
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import create_engine, delete, event, or_, select, update
+from sqlalchemy import create_engine, delete, event, or_, select, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from .tables import Calculation, ChatSession, LoginSession, User, utc_now
+from .tables import Calculation, ChatSession, LlmCall, LoginSession, ToolCallRecord, User, utc_now
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -59,6 +61,28 @@ def _json_dumps(value: Any) -> str:
 _engines: dict[str, Engine] = {}
 
 
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def pool_settings() -> dict[str, int]:
+    """How many database connections one app copy may hold, and how long a request waits
+    for one.
+
+    The arithmetic: each copy runs sync endpoints in a pool of up to 40 threads, but
+    holds at most DB_POOL_SIZE + DB_MAX_OVERFLOW connections (5 + 5). Two copies hold at
+    most 20, well under PostgreSQL's default limit of 100 connections. A request that
+    finds all connections busy waits DB_POOL_TIMEOUT seconds (10) and then fails, rather
+    than hanging for SQLAlchemy's default 30. Connections are replaced after an hour
+    (pool_recycle), so one silently dropped by the network is not reused forever.
+    """
+    return {"pool_size": _int_env("DB_POOL_SIZE", 5), "max_overflow": _int_env("DB_MAX_OVERFLOW", 5),
+            "pool_timeout": _int_env("DB_POOL_TIMEOUT", 10), "pool_recycle": 3600}
+
+
 def get_engine(url: str | None = None) -> Engine:
     """One Engine per database URL, created on first use.
 
@@ -67,12 +91,16 @@ def get_engine(url: str | None = None) -> Engine:
     """
     url = url or database_url()
     if url not in _engines:
+        # SQLite is a file, not a server: it has no connection limit to protect, and
+        # SQLAlchemy picks its own pool for it.
+        sizing = {} if url.startswith("sqlite") else pool_settings()
         engine = create_engine(
             url,
             json_serializer=_json_dumps,
             # Check a pooled connection still works before using it; the database may
             # have restarted since it was opened.
             pool_pre_ping=True,
+            **sizing,
         )
         if engine.dialect.name == "sqlite":
             # SQLite ignores foreign keys unless asked on every connection.
@@ -87,6 +115,12 @@ def _session() -> Iterator[Session]:
     at all on error (rollback). That all-or-nothing property is a TRANSACTION."""
     with Session(get_engine()) as session, session.begin():
         yield session
+
+
+def ping() -> None:
+    """Raise if the database cannot answer a trivial query. Used by /ready."""
+    with get_engine().connect() as conn:
+        conn.execute(text("SELECT 1"))
 
 
 def init_db() -> None:
@@ -311,10 +345,13 @@ def export_user(user_id: str) -> dict[str, Any]:
 
 
 def _delete_sessions(s: Session, session_ids: list[str]) -> None:
-    """Delete sessions AND their calculations. The calculations' foreign key would only
-    cut the link (SET NULL), but a person's figures are personal data too."""
+    """Delete sessions AND their calculations and telemetry. The calculations' foreign key
+    would only cut the link (SET NULL), but a person's figures are personal data too, and
+    telemetry rows carry the session id (they have no foreign key at all)."""
     if session_ids:
         s.execute(delete(Calculation).where(Calculation.session_id.in_(session_ids)))
+        s.execute(delete(LlmCall).where(LlmCall.session_id.in_(session_ids)))
+        s.execute(delete(ToolCallRecord).where(ToolCallRecord.session_id.in_(session_ids)))
         s.execute(delete(ChatSession).where(ChatSession.id.in_(session_ids)))
 
 
@@ -329,10 +366,11 @@ def delete_user(user_id: str) -> list[str]:
         return ids
 
 
-def purge_expired(anonymous_days: int, account_days: int) -> dict[str, int]:
+def purge_expired(anonymous_days: int, account_days: int, telemetry_days: int = 30) -> dict[str, int]:
     """Delete what is past its retention period (see api/retention.py for the why):
     anonymous sessions and API calculations untouched for `anonymous_days`, accounts not
-    used for `account_days` (with all their data), and expired logins."""
+    used for `account_days` (with all their data), expired logins, and telemetry older
+    than `telemetry_days`."""
     now = utc_now()
     anon_cutoff = now - timedelta(days=anonymous_days)
     with _session() as s:
@@ -347,4 +385,75 @@ def purge_expired(anonymous_days: int, account_days: int) -> dict[str, int]:
         s.execute(delete(LoginSession).where(or_(LoginSession.expires_at < now,
                                                  LoginSession.user_id.in_(old_users))))
         s.execute(delete(User).where(User.id.in_(old_users)))
-    return {"sessions": len(old_sessions), "loose_calculations": loose or 0, "accounts": len(old_users)}
+        telemetry_cutoff = now - timedelta(days=telemetry_days)
+        telemetry = (s.execute(delete(LlmCall).where(LlmCall.created_at < telemetry_cutoff)).rowcount or 0) + \
+            (s.execute(delete(ToolCallRecord).where(ToolCallRecord.created_at < telemetry_cutoff)).rowcount or 0)
+    return {"sessions": len(old_sessions), "loose_calculations": loose or 0, "accounts": len(old_users),
+            "telemetry": telemetry}
+
+
+# --------------------------------- telemetry ---------------------------------- #
+# Written by api/observability.py for each event from assistant/telemetry.py.
+
+_LLM_FIELDS = {c.name for c in LlmCall.__table__.columns} - {"id", "created_at"}
+_TOOL_FIELDS = {c.name for c in ToolCallRecord.__table__.columns} - {"id", "created_at"}
+
+
+def record_llm_call(fields: dict[str, Any]) -> None:
+    with _session() as s:
+        s.add(LlmCall(**{k: v for k, v in fields.items() if k in _LLM_FIELDS}))
+
+
+def record_tool_call(fields: dict[str, Any]) -> None:
+    with _session() as s:
+        s.add(ToolCallRecord(**{k: v for k, v in fields.items() if k in _TOOL_FIELDS}))
+
+
+def _percentile(values: list[int], pct: float) -> int | None:
+    """The value below which `pct` of the values fall (nearest-rank method)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, math.ceil(pct / 100 * len(ordered)))      # 1-based: p95 of 20 values is the 19th
+    return ordered[rank - 1]
+
+
+def telemetry_summary(hours: int = 24, prices: dict | None = None) -> dict[str, Any]:
+    """What the assistant did in the last `hours`: per model, the requests, failures,
+    retries, latency (p50 and p95), tokens and estimated cost; per tool, runs, failures
+    and latency. Percentiles are computed here rather than in SQL, so the same code works
+    on SQLite and PostgreSQL; at this traffic that is a few thousand rows at most."""
+    from assistant.telemetry import estimate_cost_usd
+
+    since = utc_now() - timedelta(hours=hours)
+    with _session() as s:
+        calls = s.execute(select(LlmCall.model, LlmCall.purpose, LlmCall.outcome, LlmCall.latency_ms,
+                                 LlmCall.prompt_tokens, LlmCall.completion_tokens)
+                          .where(LlmCall.created_at >= since)).all()
+        tools = s.execute(select(ToolCallRecord.tool, ToolCallRecord.ok, ToolCallRecord.latency_ms)
+                          .where(ToolCallRecord.created_at >= since)).all()
+    models: dict[str, dict[str, Any]] = {}
+    for c in calls:
+        m = models.setdefault(c.model, {"ok": 0, "retry": 0, "error": 0, "latencies": [],
+                                        "prompt_tokens": 0, "completion_tokens": 0, "eval_calls": 0})
+        m[c.outcome] = m.get(c.outcome, 0) + 1
+        m["eval_calls"] += c.purpose == "eval"
+        if c.outcome == "ok":
+            m["latencies"].append(c.latency_ms)
+            m["prompt_tokens"] += c.prompt_tokens or 0
+            m["completion_tokens"] += c.completion_tokens or 0
+    for name, m in models.items():
+        lat = m.pop("latencies")
+        m["p50_ms"], m["p95_ms"] = _percentile(lat, 50), _percentile(lat, 95)
+        cost = estimate_cost_usd(name, m["prompt_tokens"], m["completion_tokens"], prices or {})
+        m["estimated_cost_usd"] = str(cost.quantize(Decimal("0.0001"))) if cost is not None else None
+    by_tool: dict[str, dict[str, Any]] = {}
+    for t in tools:
+        entry = by_tool.setdefault(t.tool, {"runs": 0, "failed": 0, "latencies": []})
+        entry["runs"] += 1
+        entry["failed"] += not t.ok
+        entry["latencies"].append(t.latency_ms)
+    for entry in by_tool.values():
+        lat = entry.pop("latencies")
+        entry["p50_ms"], entry["p95_ms"] = _percentile(lat, 50), _percentile(lat, 95)
+    return {"hours": hours, "models": models, "tools": by_tool}

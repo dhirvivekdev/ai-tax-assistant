@@ -30,14 +30,45 @@ from __future__ import annotations
 
 import json
 import os
+import random
+import re
+import time
 from typing import Any, Callable
 
+from . import telemetry
 from .guard import CORRECTION_MARKER, ungrounded_figures
 from .render import render_tool_result
 from .tools import OPENAI_TOOL_SCHEMAS, drop_nulls, run_tool
 
 DEFAULT_BASE_URL = "http://localhost:11434/v1"   # Ollama's OpenAI-compatible endpoint
 DEFAULT_MODEL = "llama3.1"
+
+
+def _env_number(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+# --- Limits on one turn (one user message and everything the model does for it) ------
+# Why they exist: a turn holds the chat's lock (api/state.py) and an HTTP request open.
+# Without limits, a model that keeps calling tools, or a provider that keeps timing out,
+# keeps both open for as long as it likes. With them, the worst case is known:
+#     TURN_BUDGET_SECONDS + LLM_CALL_TIMEOUT_SECONDS   (a call may start just before the
+#                                                       budget runs out, then time out)
+# and the lock's lifetime and the containers' shutdown grace period are set above that
+# (tests/test_reliability.py checks the arithmetic).
+TURN_BUDGET_SECONDS = _env_number("TURN_BUDGET_SECONDS", 120)
+LLM_CALL_TIMEOUT_SECONDS = _env_number("LLM_CALL_TIMEOUT_SECONDS", 45)
+MAX_MODEL_CALLS_PER_TURN = int(_env_number("MAX_MODEL_CALLS_PER_TURN", 8))
+MAX_ATTEMPTS_PER_CALL = 4        # the first try plus up to three retries
+_sleep = time.sleep              # the wait between retries; tests replace it to skip waiting
+
+
+class TurnTimeout(Exception):
+    """The turn used up its time budget before the model finished."""
+    status_code = 504
 
 
 def load_env_file(path: str = ".env") -> None:
@@ -220,9 +251,104 @@ def _client():
     from openai import OpenAI  # type: ignore
 
     base_url, api_key, _ = _config()
-    # Free tiers rate-limit by tokens per minute; the SDK waits out a 429 using the
-    # server's retry-after, so a few extra retries turn most limits into a short pause.
-    return OpenAI(base_url=base_url, api_key=api_key, max_retries=5, timeout=90)
+    # max_retries=0: the SDK's own retries (it would make up to 6 attempts of 90 s each)
+    # are switched off, and _create_with_retries below does the retrying instead, because
+    # only it knows how much of the turn's time budget is left.
+    return OpenAI(base_url=base_url, api_key=api_key, max_retries=0, timeout=LLM_CALL_TIMEOUT_SECONDS)
+
+
+# ------------------------------- safe retries -------------------------------- #
+# Retrying a chat-completion request is SAFE: it changes nothing anywhere (it only
+# costs tokens), so sending it twice cannot do harm. That is what makes retrying it
+# fine, unlike, say, retrying a payment. Tool calls are not retried: they run our own
+# engine, which either works or fails the same way again.
+
+_RETRY_STATUSES = {408, 500, 502, 503, 504}
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """Worth another try: the provider was busy or briefly broken, or the network
+    failed. Not worth it: a bad request, a bad key, or the daily allowance (which
+    the fallback model handles instead)."""
+    status = getattr(exc, "status_code", None)
+    if status == 429:
+        return not is_daily_limit(exc)          # per-minute limits clear within seconds
+    if status in _RETRY_STATUSES:
+        return True
+    try:
+        from openai import APIConnectionError  # type: ignore  # also covers timeouts
+    except ImportError:
+        return False
+    return isinstance(exc, APIConnectionError)
+
+
+def _retry_delay(exc: Exception, attempt: int) -> float:
+    """How long to wait: what the server asked for, if it said, else exponential backoff
+    with jitter (1, 2, 4 s... each shortened by a random amount, so many clients that
+    failed together do not all retry at the same instant)."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        try:
+            return max(0.0, float(headers.get("retry-after")))
+        except (TypeError, ValueError):
+            pass
+    text = str(exc)
+    if m := re.search(r"try again in ([\d.]+)ms", text):
+        return float(m.group(1)) / 1000
+    if (m := re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", text)) and any(m.groups()):
+        return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
+    base = min(16.0, 2.0 ** (attempt - 1))
+    return base * (0.5 + random.random() / 2)
+
+
+def _create_with_retries(client: Any, model: str, messages: list[dict[str, Any]], *,
+                         deadline: float, clock: Callable[[], float],
+                         sleep: Callable[[float], None]) -> Any:
+    """One model request, retried when that is safe and the budget allows, with every
+    attempt recorded (model, time taken, tokens, outcome) for observability."""
+    attempt = 0
+    while True:
+        attempt += 1
+        if clock() >= deadline:
+            raise TurnTimeout("The assistant ran out of time for this message.")
+        started = clock()
+        try:
+            response = client.chat.completions.create(
+                model=model, messages=messages, tools=OPENAI_TOOL_SCHEMAS, tool_choice="auto",
+            )
+        except Exception as exc:
+            elapsed = int((clock() - started) * 1000)
+            delay = _retry_delay(exc, attempt) if _is_retryable(exc) else 0.0
+            retry = (_is_retryable(exc) and attempt < MAX_ATTEMPTS_PER_CALL
+                     and clock() + delay < deadline)
+            telemetry.emit(telemetry.ModelCall(
+                model=model, latency_ms=elapsed, outcome="retry" if retry else "error",
+                attempt=attempt, status_code=getattr(exc, "status_code", None),
+                error_type=type(exc).__name__))
+            if not retry:
+                raise
+            sleep(delay)
+            continue
+        prompt, completion, total = telemetry.usage_of(response)
+        telemetry.emit(telemetry.ModelCall(
+            model=model, latency_ms=int((clock() - started) * 1000), outcome="ok", attempt=attempt,
+            prompt_tokens=prompt, completion_tokens=completion, total_tokens=total))
+        return response
+
+
+def _engine_fallback(turn_results: list[tuple[str, dict[str, Any]]], invented: bool) -> str:
+    """What the user sees when the model's own reply can't be used: the engine's
+    rendering of the latest calculation if there is one, else a plain message."""
+    if turn_results:
+        # Prefer the latest calculation over a search: figures matter most.
+        engine = [r for r in turn_results if r[0] != "search_tax_updates"]
+        name, result = (engine or turn_results)[-1]
+        return render_tool_result(name, result)
+    if invented:
+        return ("I can only quote figures the tax engine has calculated. "
+                "Please share your income details and I'll run the numbers.")
+    return "Sorry, I didn't manage to reply to that. Please send it again."
 
 
 def run_turn(
@@ -231,6 +357,11 @@ def run_turn(
     model: str | None = None,
     on_tool: ToolHook | None = None,
     fallback_models: list[str] | None = None,
+    *,
+    budget_seconds: float | None = None,
+    max_model_calls: int | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Advance the conversation by one user turn, resolving any tool calls the model
     makes against the real engine, and return the updated message list.
@@ -243,27 +374,50 @@ def run_turn(
     The final message is guard-checked: if it quotes a figure the engine never produced,
     the model is asked once to fix it, and failing that the engine's own rendering of the
     latest tool result replaces it. The last message's text is what the user sees.
+
+    Limits: at most `max_model_calls` model requests (MAX_MODEL_CALLS_PER_TURN) and
+    `budget_seconds` (TURN_BUDGET_SECONDS) per turn. When either runs out after the
+    engine has produced figures, the user gets the engine's rendering of them; before
+    that, the turn fails with an error the page can show. `clock` and `sleep` are
+    injectable so tests can run "two minutes" in no time.
     """
     client = client or _client()
+    sleep = sleep or _sleep
     if model is None:
         model = _config()[2]
         if fallback_models is None:
             fallback_models = fallback_models_from_env()
     spare_models = list(fallback_models or [])
+    deadline = clock() + (TURN_BUDGET_SECONDS if budget_seconds is None else budget_seconds)
+    call_limit = MAX_MODEL_CALLS_PER_TURN if max_model_calls is None else max_model_calls
 
     turn_results: list[tuple[str, dict[str, Any]]] = []
     first_bad: int | None = None   # index of the first rejected assistant message
 
     rejected_calls = 0
+    model_calls = 0
 
     while True:
+        if model_calls >= call_limit:
+            # A model that keeps asking for tools (or keeps failing the checker) would
+            # otherwise loop until the quota runs out. Stop and show the engine's result.
+            if first_bad is not None:
+                del messages[first_bad:]
+            if not turn_results:
+                raise TurnTimeout("The assistant took too many steps on this message.")
+            messages.append({"role": "assistant", "content": _engine_fallback(turn_results, False)})
+            return messages
+        model_calls += 1
         try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                tools=OPENAI_TOOL_SCHEMAS,
-                tool_choice="auto",
-            )
+            response = _create_with_retries(client, model, messages, deadline=deadline,
+                                            clock=clock, sleep=sleep)
+        except TurnTimeout:
+            if not turn_results:
+                raise
+            if first_bad is not None:
+                del messages[first_bad:]
+            messages.append({"role": "assistant", "content": _engine_fallback(turn_results, False)})
+            return messages
         except Exception as exc:
             # Hosts such as Groq check the model's tool call themselves and answer a
             # malformed one with a 400, so it never reaches run_tool's error handling.
@@ -305,31 +459,30 @@ def run_turn(
                 continue
             # Second failure: show the engine's words, not the model's.
             del messages[first_bad:]   # drop both rejected replies and the correction request
-            if turn_results:
-                # Prefer the latest calculation over a search: figures matter most.
-                engine = [r for r in turn_results if r[0] != "search_tax_updates"]
-                name, result = (engine or turn_results)[-1]
-                text = render_tool_result(name, result)
-            elif bad:
-                text = ("I can only quote figures the tax engine has calculated. "
-                        "Please share your income details and I'll run the numbers.")
-            else:
-                text = "Sorry, I didn't manage to reply to that. Please send it again."
-            messages.append({"role": "assistant", "content": text})
+            messages.append({"role": "assistant", "content": _engine_fallback(turn_results, bool(bad))})
             return messages
 
         # Run every tool the model asked for against the engine, feed results back.
         for call in tool_calls:
+            started = clock()
+            name = str(call.function.name)
             try:
                 # Cleaned once, so the engine and the on_tool hook see the same input.
                 arguments = drop_nulls(json.loads(call.function.arguments or "{}"))
-                result = run_tool(call.function.name, arguments)
-                content = json.dumps(result)
-                turn_results.append((call.function.name, result))
-                if on_tool is not None:
-                    on_tool(call.function.name, arguments, result)
+                result = run_tool(name, arguments)
             except Exception as exc:  # surface engine/validation errors to the model
+                telemetry.emit(telemetry.ToolCall(tool=name[:40], latency_ms=int((clock() - started) * 1000),
+                                                  ok=False, error_type=type(exc).__name__))
                 content = json.dumps({"error": str(exc)})
+            else:
+                telemetry.emit(telemetry.ToolCall(tool=name[:40], latency_ms=int((clock() - started) * 1000), ok=True))
+                content = json.dumps(result)
+                turn_results.append((name, result))
+                if on_tool is not None:
+                    try:
+                        on_tool(name, arguments, result)
+                    except Exception as exc:   # saving failed: tell the model, as before
+                        content = json.dumps({"error": str(exc)})
             messages.append({
                 "role": "tool",
                 "tool_call_id": call.id,

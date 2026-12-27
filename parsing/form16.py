@@ -47,15 +47,34 @@ def _to_decimal(raw: str) -> Decimal | None:
         return None
 
 
-def extract_text(pdf_path: str | Path) -> str:
+class DocumentError(ValueError):
+    """A PDF we will not read, with a message that can be shown to the user as is."""
+
+
+class EncryptedPdf(DocumentError):
+    pass
+
+
+class TooManyPages(DocumentError):
+    pass
+
+
+def extract_text(pdf_path: str | Path, max_pages: int | None = None) -> str:
     """Return all extractable text from the PDF. Raises if pypdf is missing so the
-    caller gets a clear message instead of a silent empty parse."""
+    caller gets a clear message instead of a silent empty parse.
+
+    `max_pages` is checked BEFORE any text is extracted: extraction is the slow part, and
+    a hostile file with thousands of pages should cost almost nothing to refuse."""
     try:
         from pypdf import PdfReader  # type: ignore
     except ImportError as exc:  # pragma: no cover - dependency hint
         raise RuntimeError("Install pypdf to parse PDFs: pip install pypdf") from exc
 
     reader = PdfReader(str(pdf_path))
+    if reader.is_encrypted:
+        raise EncryptedPdf("This PDF is password-protected. Upload a copy without a password.")
+    if max_pages is not None and len(reader.pages) > max_pages:
+        raise TooManyPages(f"This PDF has {len(reader.pages)} pages; the limit is {max_pages}.")
     return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 
@@ -72,14 +91,14 @@ def parse_amounts(text: str) -> dict[str, Decimal]:
     return found
 
 
-def prefill_profile(pdf_path: str | Path) -> tuple[TaxProfile, dict[str, Decimal]]:
+def prefill_profile(pdf_path: str | Path, max_pages: int | None = None) -> tuple[TaxProfile, dict[str, Decimal]]:
     """Best-effort: parse a Form 16 PDF into a draft TaxProfile plus the raw matches.
 
     The returned profile is a STARTING POINT for the conversation to confirm — never
     treat it as final, and never compute on it without user confirmation. Returns
     (draft_profile, raw_matches) so the caller can show the user what was detected.
     """
-    text = extract_text(pdf_path)
+    text = extract_text(pdf_path, max_pages)
     found = parse_amounts(text)
 
     salary = SalaryIncome(

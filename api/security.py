@@ -28,7 +28,7 @@ from fastapi.responses import Response
 
 from . import state
 
-OPEN_PATHS = {"/health"}   # the host's health check must work without the password
+OPEN_PATHS = {"/health", "/ready"}   # health checks must work without the password
 
 
 def _int_env(name: str, default: int) -> int:

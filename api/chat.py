@@ -32,6 +32,7 @@ from assistant.conversation import (
     new_conversation,
     run_turn,
 )
+from assistant import telemetry
 from engine import TaxProfile
 
 from . import db, state
@@ -114,6 +115,9 @@ def _normal(profile: dict[str, Any]) -> dict[str, Any]:
 def _turn(session_id: str, user_message: dict[str, str], user: dict | None = None) -> dict:
     owned_session(session_id, user)
     store = state.current()
+    # Model and tool calls made during this turn are recorded against this session, so
+    # erasing the session can erase them too (assistant/telemetry.py).
+    token = telemetry.session_id.set(session_id)
     try:
         # One turn at a time per chat, across every copy of the app, or the history
         # interleaves. Read everything only once the lock is held: the previous turn
@@ -122,6 +126,8 @@ def _turn(session_id: str, user_message: dict[str, str], user: dict | None = Non
             return _locked_turn(session_id, user_message, store)
     except state.ChatBusy:
         raise HTTPException(status_code=409, detail=BUSY) from None
+    finally:
+        telemetry.session_id.reset(token)
 
 
 def _locked_turn(session_id: str, user_message: dict[str, str], store: state.State) -> dict:
@@ -171,6 +177,11 @@ def _explain(exc: Exception) -> str:
                 + (f"about {wait}" if wait else "a minute") + ".")
     if status == 401:
         return "The AI provider rejected the API key. Check LLM_API_KEY in .env and restart the server."
+    if status == 504:
+        return ("The assistant took too long on this message, so it stopped. Nothing was lost: "
+                "send it again, or use the Your details form, which does not need the AI.")
+    if status in (500, 502, 503) or type(exc).__name__ in ("APIConnectionError", "APITimeoutError"):
+        return "The AI provider is not answering right now. Try again in a minute; the Your details form still works."
     return f"The language model call failed: {exc}"
 
 

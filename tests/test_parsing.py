@@ -41,7 +41,7 @@ def test_parse_amounts_ignores_missing_labels():
 def test_prefill_profile_builds_draft(monkeypatch):
     """prefill_profile should turn the detected amounts into a draft TaxProfile.
     The leftover of gross − basic − hra lands in other_allowances so totals survive."""
-    monkeypatch.setattr(form16, "extract_text", lambda _path: SAMPLE_TEXT)
+    monkeypatch.setattr(form16, "extract_text", lambda _path, max_pages=None: SAMPLE_TEXT)
 
     profile, found = form16.prefill_profile("ignored.pdf")
 
@@ -55,7 +55,7 @@ def test_prefill_profile_builds_draft(monkeypatch):
 
 
 def test_prefill_profile_handles_no_matches(monkeypatch):
-    monkeypatch.setattr(form16, "extract_text", lambda _path: "nothing useful here")
+    monkeypatch.setattr(form16, "extract_text", lambda _path, max_pages=None: "nothing useful here")
     profile, found = form16.prefill_profile("ignored.pdf")
     assert found == {}
     assert profile.salary.basic_salary == Decimal("0")
@@ -83,7 +83,7 @@ def test_basic_exemption_line_is_not_basic_salary():
 
 
 def test_tds_flows_into_the_draft_profile(monkeypatch):
-    monkeypatch.setattr(form16, "extract_text", lambda _p: SAMPLE_TEXT)
+    monkeypatch.setattr(form16, "extract_text", lambda _p, max_pages=None: SAMPLE_TEXT)
     profile, _ = form16.prefill_profile("x.pdf")
     assert profile.tds_deducted == Decimal("45000")
 
